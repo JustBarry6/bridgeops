@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import get_current_user
 from app.core.crypto import encrypt
@@ -14,20 +15,7 @@ from app.schemas.connection import ConnectionCreate, ConnectionOut
 
 router = APIRouter(prefix="/connections", tags=["connections"])
 
-REQUIRED_FIELDS = {
-    ConnectionType.SFTP: {"host", "port", "username"},
-    ConnectionType.AZURE_BLOB: {"connection_string"},
-}
-
-
-def _validate_credentials(type_: ConnectionType, credentials: dict):
-    missing = REQUIRED_FIELDS[type_] - credentials.keys()
-    if missing:
-        raise HTTPException(422, f"Missing credential fields for {type_.value}: {missing}")
-    if type_ == ConnectionType.SFTP and not (
-        "password" in credentials or "private_key" in credentials
-    ):
-        raise HTTPException(422, "SFTP requires either 'password' or 'private_key'")
+from app.services.connections import validate_credentials as _validate_credentials
 
 
 @router.post("", response_model=ConnectionOut, status_code=201)
@@ -66,7 +54,7 @@ def list_connections(
 @router.delete("/{connection_id}", status_code=204)
 def delete_connection(
     connection_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     connection = (
@@ -76,5 +64,10 @@ def delete_connection(
     )
     if not connection:
         raise HTTPException(404, "Connection not found")
-    db.delete(connection)
-    db.commit()
+
+    try:
+        db.delete(connection)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "This connection is used by existing transfers and cannot be deleted.")
