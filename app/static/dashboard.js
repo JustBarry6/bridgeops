@@ -4,10 +4,61 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+const paginationState = {
+  transfers: { page: 1, pageSize: 8, total: 0 },
+  connections: { page: 1, pageSize: 6, total: 0 }
+};
+
+function getTotalPages(state) {
+  return Math.max(1, Math.ceil(state.total / state.pageSize));
+}
+
+function renderPagination(kind) {
+  const state = paginationState[kind];
+  const totalPages = getTotalPages(state);
+  const pageInfo = document.querySelector(`#${kind}-page-info`);
+  const prevBtn = document.querySelector(`#${kind}-prev`);
+  const nextBtn = document.querySelector(`#${kind}-next`);
+
+  if (pageInfo) {
+    pageInfo.textContent = `Page ${state.page} / ${totalPages}`;
+  }
+  if (prevBtn) {
+    prevBtn.disabled = state.page <= 1;
+  }
+  if (nextBtn) {
+    nextBtn.disabled = state.page >= totalPages;
+  }
+}
+
+function clampPage(kind) {
+  const state = paginationState[kind];
+  const totalPages = getTotalPages(state);
+  state.page = Math.min(Math.max(1, state.page), totalPages);
+}
+
 async function fetchTransfers() {
-  const res = await fetch('/transfers');
+  const state = paginationState.transfers;
+  const offset = (state.page - 1) * state.pageSize;
+  const res = await fetch(`/dashboard/api/transfers?offset=${offset}&limit=${state.pageSize}`);
   if (!res.ok) return;
-  renderTransfers(await res.json());
+  const payload = await res.json();
+  state.total = payload.total || 0;
+  clampPage('transfers');
+  renderTransfers(payload.items || []);
+  renderPagination('transfers');
+}
+
+async function fetchConnections() {
+  const state = paginationState.connections;
+  const offset = (state.page - 1) * state.pageSize;
+  const res = await fetch(`/dashboard/api/connections?offset=${offset}&limit=${state.pageSize}`);
+  if (!res.ok) return;
+  const payload = await res.json();
+  state.total = payload.total || 0;
+  clampPage('connections');
+  renderConnections(payload.items || []);
+  renderPagination('connections');
 }
 
 async function fetchStats() {
@@ -22,16 +73,71 @@ function statusLabel(status) {
 
 function renderTransfers(transfers) {
   const tbody = document.querySelector('#transfers-table tbody');
+  if (!tbody) return;
   tbody.innerHTML = '';
+
+  if (!transfers.length) {
+    const row = document.createElement('tr');
+    row.innerHTML = '<td colspan="7" style="text-align:center;color:var(--text-muted);">Aucun transfert pour cette page.</td>';
+    tbody.appendChild(row);
+    return;
+  }
+
   transfers.forEach((t) => {
     const row = document.createElement('tr');
+    // Show only connection names when available, fallback to readable labels.
+    const srcName = t.source_connection_name ? escapeHtml(t.source_connection_name) : 'Local';
+    const dstName = t.destination_connection_name ? escapeHtml(t.destination_connection_name) : 'Azure (défaut)';
+
+    // Keep full paths available as tooltips for context
+    const srcTooltip = escapeHtml(t.source || '');
+    const dstTooltip = escapeHtml(t.destination || '');
+
     row.innerHTML = `
-      <td class="mono">${t.id.slice(0, 8)}</td>
-      <td>${escapeHtml(t.source)} &rarr; ${escapeHtml(t.destination)}</td>
-      <td><span class="status-badge status-${t.status}"><span class="status-dot"></span>${statusLabel(t.status)}</span></td>
-      <td class="mono">${t.retry_count}</td>
-      <td class="mono">${new Date(t.created_at).toLocaleTimeString()}</td>
-      <td><a href="/dashboard/transfers/${t.id}">Détails</a></td>
+    <td>${t.name ? escapeHtml(t.name) : '<span class="mono" style="color:var(--text-muted)">—</span>'}</td>
+    <td class="mono">${t.id.slice(0, 8)}</td>
+    <td title="${srcTooltip}">${srcName} &rarr; <span title="${dstTooltip}">${dstName}</span></td>
+    <td><span class="status-badge status-${t.status}"><span class="status-dot"></span>${statusLabel(t.status)}</span></td>
+    <td class="mono">${t.retry_count}</td>
+    <td class="mono">${new Date(t.created_at).toLocaleTimeString()}</td>
+    <td><a href="/dashboard/transfers/${t.id}">Détails</a></td>
+  `;
+    tbody.appendChild(row);
+  });
+}
+
+function renderConnections(connections) {
+  const tbody = document.querySelector('#connections-table tbody');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  if (!connections.length) {
+    const row = document.createElement('tr');
+    row.innerHTML = `
+  <td><strong>${escapeHtml(connection.name)}</strong></td>
+  <td>${escapeHtml(connection.type)}</td>
+  <td style="text-align:right;">
+    <a href="/dashboard/connections/${connection.id}/edit" class="btn btn-ghost" style="padding:5px 10px;font-size:12px;margin-right:6px;">Modifier</a>
+    <form action="/dashboard/connections/${connection.id}/delete" method="POST" style="margin:0;display:inline;">
+      <button type="submit" class="btn btn-danger">Supprimer</button>
+    </form>
+  </td>
+`;
+    tbody.appendChild(row);
+    return;
+  }
+
+  connections.forEach((connection) => {
+    const row = document.createElement('tr');
+    row.innerHTML = `
+      <td><strong>${escapeHtml(connection.name)}</strong></td>
+      <td>${escapeHtml(connection.type)}</td>
+      <td style="text-align:right;">
+        <a href="/dashboard/connections/${connection.id}/edit" class="btn btn-ghost" style="padding:5px 10px;font-size:12px;margin-right:6px;">Modifier</a>
+        <form action="/dashboard/connections/${connection.id}/delete" method="POST" style="margin:0;display:inline;">
+          <button type="submit" class="btn btn-danger">Supprimer</button>
+        </form>
+      </td>
     `;
     tbody.appendChild(row);
   });
@@ -46,28 +152,94 @@ function renderStats(stats) {
     stats.avg_duration_seconds !== null ? `${stats.avg_duration_seconds}s` : '—';
 }
 
-document.querySelector('#new-transfer-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const form = event.target;
-  const payload = {
-    source: form.source.value,
-    destination: form.destination.value,
-    connection_id: form.connection_id.value || null,
-  };
-  const res = await fetch('/transfers', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (res.ok) {
-    form.reset();
-    fetchTransfers();
-    fetchStats();
-  } else {
-    alert('Erreur lors de la création du transfert.');
+// --- LA PARTIE CORRIGÉE EST ICI ---
+const transferForm = document.querySelector('#new-transfer-form');
+if (transferForm) {
+  const demoButton = document.querySelector('#prefill-demo');
+  if (demoButton) {
+    demoButton.addEventListener('click', () => {
+      transferForm.querySelector('#name').value = 'Demo recrutement';
+      transferForm.querySelector('#source').value = 'sample-files/test.txt';
+      transferForm.querySelector('#file_pattern').value = '*.txt';
+      transferForm.querySelector('#destination').value = 'transfers';
+      transferForm.querySelector('#source_connection_id').value = '';
+      transferForm.querySelector('#destination_connection_id').value = '';
+    });
   }
-});
 
+  transferForm.addEventListener('submit', async (event) => {
+    event.preventDefault(); // Empêche la page de se recharger
+    
+    const form = event.target;
+    // FormData récupère automatiquement la valeur de tes champs texte et tes menus déroulants
+    const formData = new FormData(form); 
+
+    // On envoie vers notre nouvelle route /dashboard/transfers (qui gère le POST Form natif)
+    const res = await fetch('/dashboard/transfers', {
+      method: 'POST',
+      body: formData 
+    });
+
+    // La route renvoie une redirection (RedirectResponse), ce qui signifie succès
+    if (res.ok || res.redirected) {
+      form.reset(); // On vide les champs texte
+      paginationState.transfers.page = 1;
+      fetchTransfers(); // On actualise le tableau
+      fetchStats(); // On actualise les chiffres
+    } else {
+      alert('Erreur lors de la création du transfert.');
+    }
+  });
+}
+// -----------------------------------
+
+function bindPaginationControls() {
+  const transferPrev = document.querySelector('#transfers-prev');
+  const transferNext = document.querySelector('#transfers-next');
+  const connectionPrev = document.querySelector('#connections-prev');
+  const connectionNext = document.querySelector('#connections-next');
+
+  if (transferPrev) {
+    transferPrev.addEventListener('click', () => {
+      if (paginationState.transfers.page > 1) {
+        paginationState.transfers.page -= 1;
+        fetchTransfers();
+      }
+    });
+  }
+
+  if (transferNext) {
+    transferNext.addEventListener('click', () => {
+      const totalPages = getTotalPages(paginationState.transfers);
+      if (paginationState.transfers.page < totalPages) {
+        paginationState.transfers.page += 1;
+        fetchTransfers();
+      }
+    });
+  }
+
+  if (connectionPrev) {
+    connectionPrev.addEventListener('click', () => {
+      if (paginationState.connections.page > 1) {
+        paginationState.connections.page -= 1;
+        fetchConnections();
+      }
+    });
+  }
+
+  if (connectionNext) {
+    connectionNext.addEventListener('click', () => {
+      const totalPages = getTotalPages(paginationState.connections);
+      if (paginationState.connections.page < totalPages) {
+        paginationState.connections.page += 1;
+        fetchConnections();
+      }
+    });
+  }
+}
+
+bindPaginationControls();
+fetchConnections();
 fetchTransfers();
 fetchStats();
 setInterval(() => { fetchTransfers(); fetchStats(); }, 2500);
