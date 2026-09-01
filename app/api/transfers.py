@@ -15,25 +15,37 @@ from app.workers.tasks import execute_transfer
 router = APIRouter(prefix="/transfers", tags=["transfers"])
 
 
+def _get_owned_connection(db: Session, connection_id: uuid.UUID, owner_id: uuid.UUID) -> Connection:
+    connection = (
+        db.query(Connection)
+        .filter(Connection.id == connection_id, Connection.owner_id == owner_id)
+        .first()
+    )
+    if not connection:
+        raise HTTPException(404, f"Connection {connection_id} not found")
+    return connection
+
+
 @router.post("", response_model=TransferOut, status_code=201)
 def create_transfer(
     payload: TransferCreate,
     db: Annotated[Session, Depends(get_db)],
     current_user: User = Depends(get_current_user),
 ):
-    if payload.connection_id:
-        connection = (
-            db.query(Connection)
-            .filter(Connection.id == payload.connection_id, Connection.owner_id == current_user.id)
-            .first()
-        )
-        if not connection:
-            raise HTTPException(404, "Connection not found")
+    normalized_file_pattern = payload.file_pattern.strip() if payload.file_pattern else None
+
+    if payload.source_connection_id:
+        _get_owned_connection(db, payload.source_connection_id, current_user.id)
+    if payload.destination_connection_id:
+        _get_owned_connection(db, payload.destination_connection_id, current_user.id)
 
     transfer = Transfer(
+        name=payload.name,
         source=payload.source,
+        file_pattern=normalized_file_pattern,
         destination=payload.destination,
-        connection_id=payload.connection_id,
+        source_connection_id=payload.source_connection_id,
+        destination_connection_id=payload.destination_connection_id,
         owner_id=current_user.id,
     )
     db.add(transfer)

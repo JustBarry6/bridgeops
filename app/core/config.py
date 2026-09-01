@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     jwt_secret_key: str = "change-me"
     fernet_key: str = "change-me"
     simulate_failure: bool = False
+    allow_public_registration: bool = True
 
 
 settings = Settings()

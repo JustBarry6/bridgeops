@@ -55,3 +55,29 @@ def upload_file(
         )
 
     return blob_name, local_hash
+
+
+def download_file(
+    container_name: str,
+    blob_name: str,
+    local_path: str,
+    connection_string: str | None = None,
+) -> None:
+    connection_string = connection_string or settings.azure_storage_connection_string
+    client = _get_blob_service_client(connection_string)
+    blob_client = client.get_container_client(container_name).get_blob_client(blob_name)
+
+    with open(local_path, "wb") as f:
+        f.write(blob_client.download_blob().readall())
+
+
+def list_files(
+    container_name: str,
+    prefix: str = "",
+    connection_string: str | None = None,
+) -> list[str]:
+    connection_string = connection_string or settings.azure_storage_connection_string
+    client = _get_blob_service_client(connection_string)
+    container_client = client.get_container_client(container_name)
+
+    return [blob.name for blob in container_client.list_blobs(name_starts_with=prefix or None)]

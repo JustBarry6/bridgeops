@@ -5,12 +5,13 @@ from app.api.auth import router as auth_router
 from app.api.connections import router as connections_router
 from app.api.dashboard import router as dashboard_router
 from app.api.transfers import router as transfers_router
-from app.core.database import Base, engine
+from app.core.database import Base, engine, ensure_legacy_schema_compatibility
 from app.models import connection, transfer, user  # noqa: F401
 
 app = FastAPI(title="BridgeOps")
 
 Base.metadata.create_all(bind=engine)
+ensure_legacy_schema_compatibility()
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 

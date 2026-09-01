@@ -7,6 +7,7 @@ from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.core.database import Base
+from app.models.user import User  # noqa: F401
 
 
 class TransferStatus(str, enum.Enum):
@@ -20,12 +21,13 @@ class Transfer(Base):
     __tablename__ = "transfers"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    connection_id = Column(UUID(as_uuid=True), ForeignKey("connections.id"), nullable=True)
+    name = Column(Text, nullable=True)
+    source_connection_id = Column(UUID(as_uuid=True), ForeignKey("connections.id"), nullable=True)
+    destination_connection_id = Column(UUID(as_uuid=True), ForeignKey("connections.id"), nullable=True)
     source = Column(Text, nullable=False)
+    file_pattern = Column(Text, nullable=True)
     destination = Column(Text, nullable=False)
     status = Column(
-        # values_callable force le stockage en minuscules ("queued") plutôt
-        # que le nom Python de l'enum ("QUEUED"), pour rester cohérent avec l'API.
         SAEnum(TransferStatus, values_callable=lambda e: [i.value for i in e]),
         default=TransferStatus.QUEUED,
         nullable=False,
