@@ -1,3 +1,31 @@
+from unittest.mock import patch
+
+
+def test_delete_connection_in_use_is_blocked(authenticated_client):
+    connection_response = authenticated_client.post(
+        "/connections",
+        json={
+            "name": "in-use-sftp",
+            "type": "sftp",
+            "credentials": {"host": "sftp-test", "port": "22", "username": "testuser", "password": "testpass"},
+        },
+    )
+    connection_id = connection_response.json()["id"]
+
+    with patch("app.api.transfers.execute_transfer"):
+        authenticated_client.post(
+            "/transfers",
+            json={
+                "source": "sample-files/test.txt",
+                "destination": "upload/test.txt",
+                "destination_connection_id": connection_id,
+            },
+        )
+
+    response = authenticated_client.delete(f"/connections/{connection_id}")
+    assert response.status_code == 409
+
+
 def test_create_connection_encrypts_credentials(authenticated_client, db_session):
     response = authenticated_client.post(
         "/connections",
