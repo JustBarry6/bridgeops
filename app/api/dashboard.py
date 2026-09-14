@@ -10,6 +10,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+from pydantic import ValidationError
 
 from app.connectors.azure_blob import list_files as list_azure_files
 from app.connectors.sftp import list_files as list_sftp_files
@@ -25,9 +26,11 @@ from app.core.security import (
 from app.models.connection import Connection, ConnectionType
 from app.models.transfer import Transfer, TransferStatus
 from app.models.user import User
-from app.workers.tasks import execute_transfer
 
-from app.services.connections import validate_credentials
+from app.schemas.transfer import TransferCreate
+from app.services.connections import get_owned_connection, validate_credentials
+from app.services.transfers import create_transfer_for_user
+from app.workers.celery_app import celery_app
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 templates = Jinja2Templates(directory="app/templates")
@@ -46,17 +49,6 @@ def _get_dashboard_user(request: Request, db: Session) -> User | None:
     if not email:
         return None
     return db.query(User).filter(User.email == email).first()
-
-
-def _get_owned_connection(db: Session, connection_id: uuid.UUID | None, owner_id: uuid.UUID) -> Connection | None:
-    if not connection_id:
-        return None
-
-    return (
-        db.query(Connection)
-        .filter(Connection.id == connection_id, Connection.owner_id == owner_id)
-        .first()
-    )
 
 
 def _decrypt_credentials(connection: Connection) -> dict[str, str]:
@@ -160,8 +152,8 @@ def _destination_items(transfer: Transfer, connection: Connection | None, source
 
 
 def _build_transfer_snapshot(transfer: Transfer, db: Session) -> dict:
-    source_connection = _get_owned_connection(db, transfer.source_connection_id, transfer.owner_id)
-    destination_connection = _get_owned_connection(db, transfer.destination_connection_id, transfer.owner_id)
+    source_connection = get_owned_connection(db, transfer.source_connection_id, transfer.owner_id)
+    destination_connection = get_owned_connection(db, transfer.destination_connection_id, transfer.owner_id)
 
     source_items = _source_items(transfer, source_connection)
     destination_items = _destination_items(transfer, destination_connection, source_items)
@@ -202,6 +194,7 @@ def _serialize_transfer(transfer: Transfer, db: Session) -> dict:
         "destination": transfer.destination,
         "source_connection_name": source_conn_name,
         "destination_connection_name": dest_conn_name,
+        "scheduled_at": transfer.scheduled_at.isoformat() if transfer.scheduled_at else None,
         "status": transfer.status.value,
         "retry_count": transfer.retry_count,
         "created_at": transfer.created_at.isoformat() if transfer.created_at else None,
@@ -414,39 +407,57 @@ def dashboard_create_transfer(
     destination: str = Form(...),
     source_connection_id: str = Form(""),
     destination_connection_id: str = Form(""),
+    scheduled_at: str | None = Form(None),
     db: Session = Depends(get_db),
 ):
     current_user = _get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
-    src_id = uuid.UUID(source_connection_id) if source_connection_id else None
-    dst_id = uuid.UUID(destination_connection_id) if destination_connection_id else None
+    parsed_scheduled_at = None
+    if scheduled_at:
+        try:
+            parsed_scheduled_at = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
+        except ValueError:
+            return RedirectResponse(url="/dashboard?error=invalid_schedule", status_code=303)
 
-    # Sans cette vérification, n'importe quel utilisateur pourrait faire
-    # tourner un transfert via la connexion (donc les identifiants) d'un autre.
-    if src_id and not _get_owned_connection(db, src_id, current_user.id):
-        raise HTTPException(403, "Connexion source invalide.")
-    if dst_id and not _get_owned_connection(db, dst_id, current_user.id):
-        raise HTTPException(403, "Connexion destination invalide.")
+    try:
+        payload = TransferCreate(
+            name=name.strip() if name else None,
+            source=source,
+            file_pattern=file_pattern.strip() if file_pattern else None,
+            destination=destination,
+            source_connection_id=uuid.UUID(source_connection_id) if source_connection_id else None,
+            destination_connection_id=uuid.UUID(destination_connection_id) if destination_connection_id else None,
+            scheduled_at=parsed_scheduled_at,
+        )
+        create_transfer_for_user(db, current_user, payload)
+    except (ValidationError, ValueError):
+        return RedirectResponse(url="/dashboard?error=invalid_schedule", status_code=303)
 
-    normalized_file_pattern = file_pattern.strip() if file_pattern else None
-    normalized_name = name.strip() if name else None
+    return RedirectResponse(url="/dashboard", status_code=303)
 
-    new_transfer = Transfer(
-        owner_id=current_user.id,
-        name=normalized_name,
-        source_connection_id=src_id,
-        destination_connection_id=dst_id,
-        source=source,
-        file_pattern=normalized_file_pattern,
-        destination=destination,
-        status=TransferStatus.QUEUED,
-    )
-    db.add(new_transfer)
+
+@router.post("/transfers/{transfer_id}/cancel")
+def dashboard_cancel_transfer(transfer_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
+    current_user = _get_dashboard_user(request, db)
+    if not current_user:
+        return RedirectResponse(url="/dashboard/login", status_code=303)
+
+    transfer = db.query(Transfer).filter(
+        Transfer.id == transfer_id, Transfer.owner_id == current_user.id
+    ).first()
+    if not transfer:
+        raise HTTPException(404, "Transfer not found")
+
+    if transfer.status != TransferStatus.SCHEDULED:
+        return RedirectResponse(url="/dashboard?error=cannot_cancel", status_code=303)
+
+    if transfer.celery_task_id:
+        celery_app.control.revoke(transfer.celery_task_id)
+
+    transfer.status = TransferStatus.CANCELLED
     db.commit()
-
-    execute_transfer.delay(str(new_transfer.id))
 
     return RedirectResponse(url="/dashboard", status_code=303)
 
@@ -496,7 +507,7 @@ def connection_edit_page(connection_id: uuid.UUID, request: Request, db: Session
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
-    connection = _get_owned_connection(db, connection_id, current_user.id)
+    connection = get_owned_connection(db, connection_id, current_user.id)
     if not connection:
         raise HTTPException(404, "Connection not found")
 
@@ -532,7 +543,7 @@ def connection_edit_submit(
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
-    connection = _get_owned_connection(db, connection_id, current_user.id)
+    connection = get_owned_connection(db, connection_id, current_user.id)
     if not connection:
         raise HTTPException(404, "Connection not found")
 

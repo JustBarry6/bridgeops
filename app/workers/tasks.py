@@ -194,7 +194,7 @@ def execute_transfer(self, transfer_id: str):
         if not transfer:
             return
 
-        if transfer.status != TransferStatus.QUEUED:
+        if transfer.status not in {TransferStatus.QUEUED, TransferStatus.SCHEDULED}:
             logger.info("Skipping transfer %s because it is already %s", transfer.id, transfer.status.value)
             return
 

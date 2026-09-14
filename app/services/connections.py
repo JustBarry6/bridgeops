@@ -1,6 +1,21 @@
-from fastapi import HTTPException
+import uuid
 
-from app.models.connection import ConnectionType
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.models.connection import Connection, ConnectionType
+
+
+def get_owned_connection(db: Session, connection_id: uuid.UUID | None, owner_id: uuid.UUID) -> Connection | None:
+    if not connection_id:
+        return None
+
+    return (
+        db.query(Connection)
+        .filter(Connection.id == connection_id, Connection.owner_id == owner_id)
+        .first()
+    )
+
 
 REQUIRED_CREDENTIAL_FIELDS = {
     ConnectionType.SFTP: {"host", "port", "username"},

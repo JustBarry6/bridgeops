@@ -68,7 +68,14 @@ async function fetchStats() {
 }
 
 function statusLabel(status) {
-  return { queued: 'En file', running: 'En cours', completed: 'Terminé', failed: 'Échoué' }[status] || status;
+  return {
+    scheduled: 'Programmé',
+    queued: 'En file',
+    running: 'En cours',
+    completed: 'Terminé',
+    failed: 'Échoué',
+    cancelled: 'Annulé',
+  }[status] || status;
 }
 
 function renderTransfers(transfers) {
@@ -88,6 +95,12 @@ function renderTransfers(transfers) {
     // Show only connection names when available, fallback to readable labels.
     const srcName = t.source_connection_name ? escapeHtml(t.source_connection_name) : 'Local';
     const dstName = t.destination_connection_name ? escapeHtml(t.destination_connection_name) : 'Azure (défaut)';
+    const scheduledNote = (t.status === 'scheduled' && t.scheduled_at)
+      ? `<div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:2px;">Prévu ${new Date(t.scheduled_at).toLocaleString()}</div>`
+      : '';
+    const cancelButton = t.status === 'scheduled'
+      ? `<form action="/dashboard/transfers/${t.id}/cancel" method="POST" style="display:inline;margin-left:6px;" onsubmit="return confirm('Annuler ce transfert programmé ?');"><button type="submit" class="btn btn-ghost" style="padding:2px 8px;font-size:12px;">Annuler</button></form>`
+      : '';
 
     // Keep full paths available as tooltips for context
     const srcTooltip = escapeHtml(t.source || '');
@@ -97,10 +110,10 @@ function renderTransfers(transfers) {
     <td>${t.name ? escapeHtml(t.name) : '<span class="mono" style="color:var(--text-muted)">—</span>'}</td>
     <td class="mono">${t.id.slice(0, 8)}</td>
     <td title="${srcTooltip}">${srcName} &rarr; <span title="${dstTooltip}">${dstName}</span></td>
-    <td><span class="status-badge status-${t.status}"><span class="status-dot"></span>${statusLabel(t.status)}</span></td>
+    <td><span class="status-badge status-${t.status}"><span class="status-dot"></span>${statusLabel(t.status)}</span>${scheduledNote}</td>
     <td class="mono">${t.retry_count}</td>
     <td class="mono">${new Date(t.created_at).toLocaleTimeString()}</td>
-    <td><a href="/dashboard/transfers/${t.id}">Détails</a></td>
+    <td><a href="/dashboard/transfers/${t.id}">Détails</a>${cancelButton}</td>
   `;
     tbody.appendChild(row);
   });
@@ -169,6 +182,11 @@ if (transferForm) {
     const submitButton = form.querySelector('button[type="submit"]');
     // FormData récupère automatiquement la valeur de tes champs texte et tes menus déroulants
     const formData = new FormData(form); 
+    const localScheduled = form.scheduled_at_local.value;
+    if (localScheduled) {
+      formData.set('scheduled_at', new Date(localScheduled).toISOString());
+    }
+    formData.delete('scheduled_at_local');
 
     transferSubmissionPending = true;
     if (submitButton) {

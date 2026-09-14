@@ -12,6 +12,22 @@
 </div>
 
 <main class="dashboard-shell">
+  {% if error == "connection_in_use" %}
+  <div class="error-message" style="margin-bottom:20px;">
+    Cette connexion est utilisée par un transfert existant.
+  </div>
+  {% endif %}
+  {% if error == "invalid_schedule" %}
+  <div class="error-message" style="margin-bottom:20px;">
+    La date de planification doit être dans le futur.
+  </div>
+  {% endif %}
+  {% if error == "cannot_cancel" %}
+  <div class="error-message" style="margin-bottom:20px;">
+    Ce transfert ne peut plus être annulé (déjà démarré ou terminé).
+  </div>
+  {% endif %}
+
   <section class="hero panel">
     <div>
       <p class="eyebrow">Pilotage des flux</p>
@@ -64,6 +80,10 @@
         <div class="field">
           <label for="file_pattern">Filtre de fichiers</label>
           <input type="text" id="file_pattern" name="file_pattern" placeholder="*.txt" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="scheduled_at_local">Programmer pour (optionnel)</label>
+          <input type="datetime-local" id="scheduled_at_local" name="scheduled_at_local">
         </div>
         <div class="field">
           <label for="source_connection_id">Connexion source</label>

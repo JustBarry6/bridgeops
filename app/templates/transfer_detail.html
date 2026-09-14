@@ -12,9 +12,11 @@
     <p class="mono">{{ transfer.id }}</p>
     {% if transfer.name %}<p><strong>{{ transfer.name }}</strong></p>{% endif %}
     <p>{{ transfer.source }} &rarr; {{ transfer.destination }}</p>
+    {% if transfer.scheduled_at %}<p class="mono">Programmé pour {{ transfer.scheduled_at }}</p>{% endif %}
     <p>
       <span class="status-badge status-{{ transfer.status.value }}">
-        <span class="status-dot"></span>{{ transfer.status.value }}
+        <span class="status-dot"></span>
+        {% if transfer.status.value == 'scheduled' %}Programmé{% elif transfer.status.value == 'queued' %}En file{% elif transfer.status.value == 'running' %}En cours{% elif transfer.status.value == 'completed' %}Terminé{% elif transfer.status.value == 'failed' %}Échoué{% elif transfer.status.value == 'cancelled' %}Annulé{% else %}{{ transfer.status.value }}{% endif %}
       </span>
     </p>
   </div>
@@ -52,6 +54,10 @@
     <h2>Vérification</h2>
     {% if transfer.status.value == 'failed' %}
     <p class="snapshot-empty">Le transfert a échoué — voir le journal ci-dessous.</p>
+    {% elif transfer.status.value == 'scheduled' %}
+    <p class="snapshot-empty">Le transfert est programmé — la vérification sera fiable une fois l'heure atteinte et l'exécution terminée.</p>
+    {% elif transfer.status.value == 'cancelled' %}
+    <p class="snapshot-empty">Le transfert a été annulé avant son exécution.</p>
     {% elif transfer.status.value != 'completed' %}
     <p class="snapshot-empty">Transfert en cours — la vérification sera fiable une fois terminé.</p>
     {% else %}

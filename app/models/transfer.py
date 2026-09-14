@@ -11,10 +11,12 @@ from app.models.user import User  # noqa: F401
 
 
 class TransferStatus(str, enum.Enum):
+    SCHEDULED = "scheduled"
     QUEUED = "queued"
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class Transfer(Base):
@@ -27,6 +29,8 @@ class Transfer(Base):
     source = Column(Text, nullable=False)
     file_pattern = Column(Text, nullable=True)
     destination = Column(Text, nullable=False)
+    scheduled_at = Column(DateTime, nullable=True)
+    celery_task_id = Column(Text, nullable=True)
     status = Column(
         SAEnum(TransferStatus, values_callable=lambda e: [i.value for i in e]),
         default=TransferStatus.QUEUED,
