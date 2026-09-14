@@ -185,8 +185,17 @@ def execute_transfer(self, transfer_id: str):
     attempt = self.request.retries + 1
 
     try:
-        transfer = db.query(Transfer).filter(Transfer.id == uuid.UUID(transfer_id)).first()
+        transfer = (
+            db.query(Transfer)
+            .filter(Transfer.id == uuid.UUID(transfer_id))
+            .with_for_update()
+            .first()
+        )
         if not transfer:
+            return
+
+        if transfer.status != TransferStatus.QUEUED:
+            logger.info("Skipping transfer %s because it is already %s", transfer.id, transfer.status.value)
             return
 
         transfer.retry_count = self.request.retries

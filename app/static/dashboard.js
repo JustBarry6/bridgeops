@@ -113,16 +113,7 @@ function renderConnections(connections) {
 
   if (!connections.length) {
     const row = document.createElement('tr');
-    row.innerHTML = `
-  <td><strong>${escapeHtml(connection.name)}</strong></td>
-  <td>${escapeHtml(connection.type)}</td>
-  <td style="text-align:right;">
-    <a href="/dashboard/connections/${connection.id}/edit" class="btn btn-ghost" style="padding:5px 10px;font-size:12px;margin-right:6px;">Modifier</a>
-    <form action="/dashboard/connections/${connection.id}/delete" method="POST" style="margin:0;display:inline;">
-      <button type="submit" class="btn btn-danger">Supprimer</button>
-    </form>
-  </td>
-`;
+    row.innerHTML = '<td colspan="3" style="text-align:center;color:var(--text-muted);">Aucune connexion enregistrée pour le moment.</td>';
     tbody.appendChild(row);
     return;
   }
@@ -155,6 +146,7 @@ function renderStats(stats) {
 // --- LA PARTIE CORRIGÉE EST ICI ---
 const transferForm = document.querySelector('#new-transfer-form');
 if (transferForm) {
+  let transferSubmissionPending = false;
   const demoButton = document.querySelector('#prefill-demo');
   if (demoButton) {
     demoButton.addEventListener('click', () => {
@@ -169,25 +161,41 @@ if (transferForm) {
 
   transferForm.addEventListener('submit', async (event) => {
     event.preventDefault(); // Empêche la page de se recharger
+    if (transferSubmissionPending) {
+      return;
+    }
     
     const form = event.target;
+    const submitButton = form.querySelector('button[type="submit"]');
     // FormData récupère automatiquement la valeur de tes champs texte et tes menus déroulants
     const formData = new FormData(form); 
 
-    // On envoie vers notre nouvelle route /dashboard/transfers (qui gère le POST Form natif)
-    const res = await fetch('/dashboard/transfers', {
-      method: 'POST',
-      body: formData 
-    });
+    transferSubmissionPending = true;
+    if (submitButton) {
+      submitButton.disabled = true;
+    }
 
-    // La route renvoie une redirection (RedirectResponse), ce qui signifie succès
-    if (res.ok || res.redirected) {
-      form.reset(); // On vide les champs texte
-      paginationState.transfers.page = 1;
-      fetchTransfers(); // On actualise le tableau
-      fetchStats(); // On actualise les chiffres
-    } else {
-      alert('Erreur lors de la création du transfert.');
+    try {
+      // On envoie vers notre nouvelle route /dashboard/transfers (qui gère le POST Form natif)
+      const res = await fetch('/dashboard/transfers', {
+        method: 'POST',
+        body: formData
+      });
+
+      // La route renvoie une redirection (RedirectResponse), ce qui signifie succès
+      if (res.ok || res.redirected) {
+        form.reset(); // On vide les champs texte
+        paginationState.transfers.page = 1;
+        fetchTransfers(); // On actualise le tableau
+        fetchStats(); // On actualise les chiffres
+      } else {
+        alert('Erreur lors de la création du transfert.');
+      }
+    } finally {
+      transferSubmissionPending = false;
+      if (submitButton) {
+        submitButton.disabled = false;
+      }
     }
   });
 }
