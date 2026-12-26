@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.paths import PathNotAllowedError, resolve_local_source
-from app.models.connection import ConnectionType
+from app.models.connection import Connection, ConnectionType
 from app.models.transfer import Transfer, TransferStatus
 from app.models.user import User
 from app.schemas.transfer import TransferCreate
@@ -66,11 +66,11 @@ def create_transfer_for_user(db: Session, current_user: User, payload: TransferC
     db.commit()
     db.refresh(transfer)
 
-    _dispatch(db, transfer)
+    dispatch(db, transfer)
     return transfer
 
 
-def _dispatch(db: Session, transfer: Transfer) -> None:
+def dispatch(db: Session, transfer: Transfer) -> None:
     try:
         if transfer.status == TransferStatus.SCHEDULED:
             async_result = execute_transfer.apply_async(
@@ -88,6 +88,13 @@ def _dispatch(db: Session, transfer: Transfer) -> None:
         transfer.celery_task_id = async_result.id
     db.commit()
     db.refresh(transfer)
+
+
+def recipient_destination(recipient: Connection) -> str:
+    """Dossier SFTP ou conteneur Azure où ranger les fichiers de ce destinataire."""
+    if recipient.type == ConnectionType.SFTP:
+        return recipient.default_path or ""
+    return recipient.default_path or DEFAULT_AZURE_CONTAINER
 
 
 def _safe_filename(filename: str | None) -> str:
@@ -123,10 +130,9 @@ def send_uploaded_file(
         raise HTTPException(404, "Ce destinataire n'existe plus.")
 
     name = _safe_filename(filename)
+    destination = recipient_destination(recipient)
     if recipient.type == ConnectionType.SFTP:
-        destination = posixpath.join(recipient.default_path or "", name)
-    else:
-        destination = recipient.default_path or DEFAULT_AZURE_CONTAINER
+        destination = posixpath.join(destination, name)
 
     transfer_id = uuid.uuid4()
     path = settings.uploads_dir / str(transfer_id) / name
@@ -143,7 +149,7 @@ def send_uploaded_file(
     )
     db.add(transfer)
     db.commit()
-    _dispatch(db, transfer)
+    dispatch(db, transfer)
     return transfer
 
 
@@ -165,5 +171,5 @@ def retry_transfer(db: Session, transfer_id: uuid.UUID, user: User) -> Transfer:
     transfer.recovery_count = 0
     transfer.log += "Retry requested by user\n"
     db.commit()
-    _dispatch(db, transfer)
+    dispatch(db, transfer)
     return transfer

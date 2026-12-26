@@ -9,6 +9,7 @@ x-app: &app
     REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     # Compte de développement public d'Azurite, sans valeur hors de cette machine.
     AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;}
+    SMTP_HOST: ${SMTP_HOST:-mailpit}
 
 services:
   postgres:
@@ -48,6 +49,12 @@ services:
     command: testuser:testpass:1001:1001:upload
     ports:
       - "2222:22"
+
+  # Boîte de réception locale : les alertes s'y lisent sur http://localhost:8025
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "8025:8025"
 
   api:
     <<: *app

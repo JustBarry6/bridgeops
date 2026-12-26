@@ -7,6 +7,7 @@ from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.core.database import Base
+from app.models.schedule import Schedule  # noqa: F401
 from app.models.user import User  # noqa: F401
 
 
@@ -52,4 +53,8 @@ class Transfer(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(UTC))
     updated_at = Column(DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
 
+    # Renseigné quand le transfert vient d'un envoi automatique.
+    schedule_id = Column(
+        UUID(as_uuid=True), ForeignKey("schedules.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     owner_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)

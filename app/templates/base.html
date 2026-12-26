@@ -12,6 +12,7 @@
     <a class="brand" href="/dashboard">BridgeOps</a>
     <nav aria-label="Navigation principale">
       <a href="/dashboard" {% if page == "home" %}aria-current="page"{% endif %}>Envoyer</a>
+      <a href="/dashboard/schedules" {% if page == "schedules" %}aria-current="page"{% endif %}>Automatique</a>
       <a href="/dashboard/recipients" {% if page == "recipients" %}aria-current="page"{% endif %}>Destinataires</a>
       <a href="/dashboard/advanced" {% if page == "advanced" %}aria-current="page"{% endif %}>Avancé</a>
     </nav>

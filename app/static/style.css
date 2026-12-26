@@ -134,7 +134,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; }
 .row > span:first-child { display: grid; overflow-wrap: anywhere; min-width: 0; }
-.row-actions { display: flex; gap: 8px; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .error-message { margin: 0 0 16px; padding: 10px 14px; border-radius: 8px; background: var(--failed-soft); color: var(--failed); }
 details summary { cursor: pointer; font-weight: 500; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
@@ -147,7 +147,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 @media (max-width: 560px) {
   main { padding-top: 24px; }
   .topbar { padding: 10px 20px; }
-  .topbar nav { order: 1; width: 100%; }
+  .topbar nav { order: 1; width: 100%; justify-content: space-between; gap: 10px; font-size: 15px; }
   .panel { padding: 18px; }
   .fields { grid-template-columns: 1fr; }
   .transfer-footer { flex-wrap: wrap; }

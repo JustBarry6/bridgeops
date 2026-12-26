@@ -73,6 +73,8 @@ docker compose up --build --wait
 
 Pour voir BridgeOps se rattraper, coupe le serveur de démo avec `docker compose stop sftp-test`, envoie un fichier au « Serveur de démo », puis relance-le avec `docker compose start sftp-test`. BridgeOps réessaie pendant environ 35 secondes. Passé ce délai, l’envoi échoue et un bouton « Réessayer » apparaît.
 
+Dans « Automatique », tu peux programmer un envoi chaque jour. S’il échoue, BridgeOps envoie un e-mail. En local, il arrive dans une boîte de test : `http://localhost:8025`.
+
 Les réglages facultatifs sont décrits dans `.env.example`. Les secrets sont générés dans `data/` au premier démarrage : si tu perds ce dossier, il faudra enregistrer à nouveau tes destinataires.
 
 Un fichier déposé est effacé de BridgeOps dès qu’il est arrivé. En cas d’échec, il est gardé pour pouvoir réessayer.

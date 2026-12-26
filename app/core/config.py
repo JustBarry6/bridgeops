@@ -58,6 +58,18 @@ class Settings(BaseSettings):
     demo_sftp_username: str = "testuser"
     demo_sftp_password: str = "testpass"
 
+    # Alertes par e-mail. Sans smtp_host, elles sont désactivées.
+    smtp_host: str = ""
+    smtp_port: int = 1025
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = False
+    alert_sender: str = "bridgeops@localhost"
+    # Adresse de BridgeOps, pour les liens des e-mails.
+    public_url: str = "http://localhost:8000"
+
+    schedule_check_interval_seconds: int = 30
+
     # Un transfert « running » sans signal depuis stale_after_seconds est
     # considéré comme abandonné (worker tué, machine redémarrée...).
     heartbeat_interval_seconds: int = 10

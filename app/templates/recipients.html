@@ -3,7 +3,7 @@
 {% block main %}
 <h1>Destinataires</h1>
 {% if error == "connection_in_use" %}
-<p class="error-message" role="alert">Ce destinataire a déjà servi pour un envoi. Il est gardé pour l'historique.</p>
+<p class="error-message" role="alert">Ce destinataire est utilisé par un envoi, passé ou automatique. Il ne peut pas être supprimé.</p>
 {% endif %}
 
 <ul class="rows">

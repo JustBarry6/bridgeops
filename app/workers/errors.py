@@ -17,6 +17,10 @@ class Stage(Enum):
     DESTINATION = "destination"
 
 
+class NoMatchingFileError(FileNotFoundError):
+    """Aucun fichier du dossier source ne correspond au filtre."""
+
+
 class IntegrityMismatchError(Exception):
     """Le fichier relu à destination diffère de l'original."""
 
@@ -42,6 +46,8 @@ def explain(exc: Exception, stage: Stage, server_name: str) -> Explanation:
         return Explanation(
             f"« {server_name} » a refusé les identifiants. Vérifie-les dans la page Destinataires.", False
         )
+    if isinstance(exc, NoMatchingFileError):
+        return Explanation(f"Aucun fichier à envoyer n'a été trouvé sur « {server_name} ».", False)
     if isinstance(exc, FileNotFoundError):
         if stage is Stage.DESTINATION:
             return Explanation(f"Le dossier de destination est introuvable sur « {server_name} ».", False)

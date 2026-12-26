@@ -28,8 +28,14 @@ from app.core.database import SessionLocal
 from app.core.paths import resolve_local_source, resolve_upload, resolve_within
 from app.models.connection import Connection, ConnectionType
 from app.models.transfer import Transfer, TransferStatus
+from app.workers.alerts import alert_if_automatic
 from app.workers.celery_app import celery_app
-from app.workers.errors import IntegrityMismatchError, Stage, explain
+from app.workers.errors import (
+    IntegrityMismatchError,
+    NoMatchingFileError,
+    Stage,
+    explain,
+)
 from app.workers.heartbeat import transfer_heartbeat
 
 logger = get_task_logger(__name__)
@@ -89,7 +95,7 @@ def _resolve_source_files(transfer: Transfer, connection: Connection | None, tmp
 
         files = sorted(p for p in source_dir.glob(transfer.file_pattern) if p.is_file())
         if not files:
-            raise FileNotFoundError(
+            raise NoMatchingFileError(
                 f"No files matched pattern {transfer.file_pattern!r} in {transfer.source!r}"
             )
         # Un filtre comme « ../* » ou un lien symbolique peut sortir du dossier.
@@ -109,7 +115,7 @@ def _resolve_source_files(transfer: Transfer, connection: Connection | None, tmp
         )
         matched_files = [name for name in remote_files if fnmatch.fnmatch(name, transfer.file_pattern)]
         if not matched_files:
-            raise FileNotFoundError(
+            raise NoMatchingFileError(
                 f"No files matched pattern {transfer.file_pattern!r} in {transfer.source!r}"
             )
 
@@ -142,7 +148,7 @@ def _resolve_source_files(transfer: Transfer, connection: Connection | None, tmp
             matched_blobs.append((blob_name, relative_name))
 
     if not matched_blobs:
-        raise FileNotFoundError(
+        raise NoMatchingFileError(
             f"No blobs matched pattern {transfer.file_pattern!r} in {transfer.source!r}"
         )
 
@@ -311,6 +317,7 @@ def execute_transfer(self, transfer_id: str):
         transfer.log += f"Attempt {attempt} failed: {detail}. Marking as failed.\n"
         transfer.status = TransferStatus.FAILED
         db.commit()
+        alert_if_automatic(transfer)
     else:
         # Conservé en cas d'échec, pour permettre de réessayer sans redéposer.
         if transfer.is_upload:
@@ -324,7 +331,8 @@ def execute_transfer(self, transfer_id: str):
 
 @celery_app.task(name="recover_stale_transfers")
 def recover_stale_transfers() -> int:
-    """Relance les transferts restés « running » alors que leur worker est mort."""
+    """Relance les transferts restés « running » alors que leur worker est mort, et
+    ceux qui n'ont jamais atteint la file (arrêt juste après leur création)."""
     threshold = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=settings.stale_after_seconds)
 
     with SessionLocal() as db:
@@ -338,6 +346,7 @@ def recover_stale_transfers() -> int:
             .all()
         )
 
+        lost_for_good = []
         for transfer in stale_transfers:
             # Borne le nombre de reprises : un fichier qui fait planter le worker
             # à chaque fois ne doit pas tourner en boucle.
@@ -345,6 +354,7 @@ def recover_stale_transfers() -> int:
                 transfer.status = TransferStatus.FAILED
                 transfer.error_message = "L'envoi a été interrompu plusieurs fois. Réessaie plus tard."
                 transfer.log += "Worker lost again. No more recoveries — marking as failed.\n"
+                lost_for_good.append(transfer)
                 continue
 
             transfer.recovery_count += 1
@@ -355,5 +365,20 @@ def recover_stale_transfers() -> int:
             # donc récupérable au passage suivant.
             transfer.celery_task_id = execute_transfer.delay(str(transfer.id)).id
 
+        never_queued = (
+            db.query(Transfer)
+            .filter(
+                Transfer.status == TransferStatus.QUEUED,
+                Transfer.celery_task_id.is_(None),
+                Transfer.created_at < threshold,
+            )
+            .with_for_update(skip_locked=True)
+            .all()
+        )
+        for transfer in never_queued:
+            transfer.celery_task_id = execute_transfer.delay(str(transfer.id)).id
+
         db.commit()
-        return len(stale_transfers)
+        for transfer in lost_for_good:
+            alert_if_automatic(transfer)
+        return len(stale_transfers) + len(never_queued)

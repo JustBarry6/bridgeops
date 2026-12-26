@@ -50,7 +50,7 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 templates = Jinja2Templates(directory="app/templates")
 
 
-def _get_dashboard_user(request: Request, db: Session) -> User | None:
+def get_dashboard_user(request: Request, db: Session) -> User | None:
     """
     Variante non-bloquante de get_current_user pour les pages HTML :
     renvoie None plutôt que de lever une 401, pour permettre une redirection
@@ -91,14 +91,14 @@ def _serialize_transfer(transfer: Transfer, connection_names: dict[uuid.UUID, st
     }
 
 
-def _connection_names(db: Session, owner_id: uuid.UUID) -> dict[uuid.UUID, str]:
+def connection_names(db: Session, owner_id: uuid.UUID) -> dict[uuid.UUID, str]:
     return {
         row.id: row.name
         for row in db.query(Connection.id, Connection.name).filter(Connection.owner_id == owner_id)
     }
 
 
-def _list_connections(db: Session, owner_id: uuid.UUID) -> list[Connection]:
+def list_connections(db: Session, owner_id: uuid.UUID) -> list[Connection]:
     return (
         db.query(Connection)
         .filter(Connection.owner_id == owner_id)
@@ -194,7 +194,7 @@ def logout():
 
 @router.get("", response_class=HTMLResponse)
 def dashboard_home(request: Request, db: Session = Depends(get_db)):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
@@ -205,7 +205,7 @@ def dashboard_home(request: Request, db: Session = Depends(get_db)):
         context={
             "user": current_user,
             "page": "home",
-            "connections": _list_connections(db, current_user.id),
+            "connections": list_connections(db, current_user.id),
             "max_upload_mb": settings.max_upload_mb,
         },
     )
@@ -213,7 +213,7 @@ def dashboard_home(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/recipients", response_class=HTMLResponse)
 def recipients_page(request: Request, db: Session = Depends(get_db)):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
@@ -223,7 +223,7 @@ def recipients_page(request: Request, db: Session = Depends(get_db)):
         context={
             "user": current_user,
             "page": "recipients",
-            "connections": _list_connections(db, current_user.id),
+            "connections": list_connections(db, current_user.id),
             "error": request.query_params.get("error"),
         },
     )
@@ -231,7 +231,7 @@ def recipients_page(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/advanced", response_class=HTMLResponse)
 def advanced_page(request: Request, db: Session = Depends(get_db)):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
@@ -241,7 +241,7 @@ def advanced_page(request: Request, db: Session = Depends(get_db)):
         context={
             "user": current_user,
             "page": "advanced",
-            "connections": _list_connections(db, current_user.id),
+            "connections": list_connections(db, current_user.id),
             "local_source_root": settings.local_source_root,
         },
     )
@@ -249,7 +249,7 @@ def advanced_page(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/transfers/{transfer_id}", response_class=HTMLResponse)
 def transfer_detail_page(transfer_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
@@ -260,7 +260,7 @@ def transfer_detail_page(transfer_id: uuid.UUID, request: Request, db: Session =
         context={
             "user": current_user,
             "transfer": transfer,
-            "item": _serialize_transfer(transfer, _connection_names(db, current_user.id)),
+            "item": _serialize_transfer(transfer, connection_names(db, current_user.id)),
         },
     )
 
@@ -272,31 +272,31 @@ def dashboard_send_file(
     connection_id: uuid.UUID = Form(...),
     db: Session = Depends(get_db),
 ):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         raise HTTPException(401, "Ta session a expiré. Reconnecte-toi.")
 
     transfer = send_uploaded_file(db, current_user, connection_id, file.filename, file.file)
-    return _serialize_transfer(transfer, _connection_names(db, current_user.id))
+    return _serialize_transfer(transfer, connection_names(db, current_user.id))
 
 
 @router.post("/api/transfers/{transfer_id}/retry")
 def dashboard_retry_transfer(transfer_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         raise HTTPException(401, "Ta session a expiré. Reconnecte-toi.")
 
     transfer = retry_transfer(db, transfer_id, current_user)
-    return _serialize_transfer(transfer, _connection_names(db, current_user.id))
+    return _serialize_transfer(transfer, connection_names(db, current_user.id))
 
 
 @router.get("/api/transfers/{transfer_id}")
 def dashboard_transfer(transfer_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         raise HTTPException(401, "Not authenticated")
     transfer = _get_owned_transfer(db, transfer_id, current_user)
-    return _serialize_transfer(transfer, _connection_names(db, current_user.id))
+    return _serialize_transfer(transfer, connection_names(db, current_user.id))
 
 
 @router.get("/api/transfers")
@@ -306,7 +306,7 @@ def dashboard_transfers(
     limit: int = Query(8, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         raise HTTPException(401, "Not authenticated")
 
@@ -320,7 +320,7 @@ def dashboard_transfers(
         .all()
     )
 
-    names = _connection_names(db, current_user.id)
+    names = connection_names(db, current_user.id)
     return {
         "items": [_serialize_transfer(item, names) for item in items],
         "total": total,
@@ -341,7 +341,7 @@ def dashboard_create_transfer(
     scheduled_at: str | None = Form(None),
     db: Session = Depends(get_db),
 ):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
@@ -371,7 +371,7 @@ def dashboard_create_transfer(
 
 @router.post("/transfers/{transfer_id}/cancel")
 def dashboard_cancel_transfer(transfer_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
@@ -435,7 +435,7 @@ def dashboard_test_connection(
     connection_id: uuid.UUID | None = Form(None),
     db: Session = Depends(get_db),
 ):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         raise HTTPException(401, "Ta session a expiré. Reconnecte-toi.")
 
@@ -458,7 +458,7 @@ def dashboard_create_connection(
     connection_type: ConnectionType = Form(..., alias="type"),
     db: Session = Depends(get_db),
 ):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
@@ -476,7 +476,7 @@ def dashboard_create_connection(
 
 @router.get("/connections/{connection_id}/edit", response_class=HTMLResponse)
 def connection_edit_page(connection_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
@@ -507,7 +507,7 @@ def connection_edit_submit(
     form: RecipientForm = Depends(),
     db: Session = Depends(get_db),
 ):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
@@ -525,7 +525,7 @@ def connection_edit_submit(
 
 @router.post("/connections/{connection_id}/delete")
 def dashboard_delete_connection(connection_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
-    current_user = _get_dashboard_user(request, db)
+    current_user = get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 

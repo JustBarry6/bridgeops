@@ -29,6 +29,7 @@ ADDED_COLUMNS = {
         "verified_at": "TIMESTAMP",
         "next_attempt_at": "TIMESTAMP",
         "error_message": "TEXT",
+        "schedule_id": "UUID REFERENCES schedules(id) ON DELETE SET NULL",
     },
 }
 
