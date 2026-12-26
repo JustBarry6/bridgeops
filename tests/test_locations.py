@@ -81,11 +81,25 @@ def test_someone_else_location_is_not_reachable(guest, db_session, probed):
     assert probed == []
 
 
-def test_private_addresses_are_refused(guest):
+def test_private_addresses_are_refused(guest, authenticated_client, db_session):
     message = "L'adresse de « Compta » n'est pas autorisée. Seuls les serveurs publics et les comptes Azure le sont."
+    guest.post("/dashboard/locations", data=FORM)
+    location = saved(db_session)
     azure = {"type": "azure_blob", "name": "Compta", "azure_conn_string": settings.demo_azure_connection_string}
-    for form in (FORM | {"sftp_host": "127.0.0.1"}, FORM | {"sftp_host": "localhost"}, azure):
+    for form in (FORM | {"sftp_host": "192.168.1.10"}, FORM | {"sftp_host": "localhost"}, azure):
         assert guest.post("/dashboard/locations/test", data=form).json() == {"ok": False, "message": message}
+        added = guest.post("/dashboard/locations", data=form)
+        assert (added.status_code, added.json()["detail"]) == (422, message)
+
+    edited = guest.post(f"/dashboard/locations/{location.id}", data=FORM | {"sftp_host": "127.0.0.1"})
+    assert (edited.status_code, edited.json()["detail"]) == (422, message)
+    by_api = authenticated_client.post("/connections", json={
+        "name": "Compta",
+        "type": "sftp",
+        "credentials": {"host": "10.0.0.1", "port": "22", "username": "moi", "password": "secret"},
+    })
+    assert (by_api.status_code, by_api.json()["detail"]) == (422, message)
+    assert saved(db_session).id == location.id
 
 
 def test_saved_identity_is_expected_until_the_server_changes(guest, db_session, probed):

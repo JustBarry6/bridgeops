@@ -12,7 +12,7 @@ from app.core.database import get_db
 from app.models.connection import Connection
 from app.models.user import User
 from app.schemas.connection import ConnectionCreate, ConnectionOut
-from app.services.connections import validate_credentials
+from app.services.connections import check_address, validate_credentials
 
 router = APIRouter(prefix="/connections", tags=["connections"])
 
@@ -24,6 +24,7 @@ def create_connection(
     current_user: User = Depends(get_current_user),
 ):
     validate_credentials(payload.type, payload.credentials)
+    check_address(payload.name, payload.type, payload.credentials)
     encrypted = encrypt(json.dumps(payload.credentials))
     connection = Connection(
         name=payload.name,

@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.models.connection import Connection, ConnectionType
 from app.models.user import User
 from app.services.connections import (
+    check_address,
     get_owned_connection,
     try_connection,
     validate_credentials,
@@ -139,11 +140,13 @@ def create(
     db: Session = Depends(get_db),
     user: User = Depends(action_user),
 ):
+    credentials = form.credentials(connection_type)
+    check_address(form.name, connection_type, credentials)
     db.add(Connection(
         owner_id=user.id,
         name=form.name,
         type=connection_type,
-        encrypted_credentials=encrypt(json.dumps(form.credentials(connection_type))),
+        encrypted_credentials=encrypt(json.dumps(credentials)),
         default_path=form.default_path,
     ))
     db.commit()
@@ -158,6 +161,7 @@ def update(
 ):
     connection = _get_editable(db, connection_id, user)
     credentials = form.credentials(connection.type, connection)
+    check_address(form.name, connection.type, credentials)
     connection.host_key = form.known_host_key(connection, credentials)
     connection.encrypted_credentials = encrypt(json.dumps(credentials))
     connection.name = form.name
