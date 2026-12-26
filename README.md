@@ -42,7 +42,7 @@ docker compose up --build --wait
 Pour voir une panne :
 
 1. Arrête le serveur de la boutique avec `docker compose stop sftp-test`.
-2. Ouvre le détail de « Ventes du jour » et clique sur « Envoyer à nouveau ». Après quatre essais, en 35 secondes environ, l'envoi échoue et les suivants sont bloqués.
+2. Ouvre le détail de « Ventes du jour » et clique sur « Envoyer à nouveau ». Après quatre essais, en une minute environ, l'envoi échoue et les suivants sont bloqués.
 3. Lis l'alerte dans la boîte de test, sur `http://localhost:8025`.
 4. Relance le serveur avec `docker compose start sftp-test`, puis clique sur « Réessayer ».
 

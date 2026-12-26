@@ -25,6 +25,10 @@ function isActive(transfer) {
   return ['queued', 'running'].includes(transfer.status);
 }
 
+function isFileFound(transfer) {
+  return transfer.is_upload || transfer.status === 'completed' || transfer.file_size !== null;
+}
+
 // Chaque étape est « done », « current », « failed » ou « todo ».
 function transferSteps(transfer) {
   const { status } = transfer;
@@ -32,9 +36,8 @@ function transferSteps(transfer) {
   const sent = completed || Boolean(transfer.sent_at);
   const pending = { failed: 'failed', running: 'current', queued: 'current', waiting: 'current' }[status] || 'todo';
   // Un envoi programmé doit d'abord trouver son fichier.
-  const found = transfer.is_upload || completed || transfer.file_size !== null;
   const failed = status === 'failed';
-  if (!found) return [[failed ? 'Fichier non récupéré' : 'Recherche du fichier', pending], ['Envoyé', 'todo'], ['Vérifié', 'todo']];
+  if (!isFileFound(transfer)) return [[failed ? 'Fichier non récupéré' : 'Recherche du fichier', pending], ['Envoyé', 'todo'], ['Vérifié', 'todo']];
   return [
     [transfer.is_upload ? 'Reçu' : 'Fichier trouvé', 'done'],
     [failed && !sent ? 'Non envoyé' : 'Envoyé', sent ? 'done' : pending],
@@ -70,6 +73,8 @@ function statusSentence(transfer) {
     const next = seconds > 0 ? `dans ${seconds} s` : 'dans un instant';
     return `${transfer.error_message} Nouvel essai automatique ${next}.`;
   }
+  if (transfer.error_message) return `${transfer.error_message} Nouvel essai en cours…`;
+  if (!isFileFound(transfer)) return `Recherche du fichier dans « ${transfer.source} »…`;
   return transfer.sent_at ? "Vérification à l'arrivée…" : `Envoi vers « ${recipient} »…`;
 }
 
