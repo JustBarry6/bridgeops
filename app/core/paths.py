@@ -16,14 +16,5 @@ def resolve_within(root: str | Path, candidate: str | Path) -> Path:
     return resolved
 
 
-def resolve_local_source(source: str | Path) -> Path:
-    resolved = resolve_within(settings.local_source_root, source)
-    # Même si local_source_root est très large, data_dir contient les secrets et
-    # les fichiers déposés par les autres utilisateurs.
-    if resolved.is_relative_to(settings.data_dir.resolve()):
-        raise PathNotAllowedError(f"Path outside the allowed directory: {source}")
-    return resolved
-
-
 def resolve_upload(source: str | Path) -> Path:
     return resolve_within(settings.uploads_dir, source)

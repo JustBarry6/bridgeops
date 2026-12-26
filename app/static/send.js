@@ -39,8 +39,8 @@ dropzone.addEventListener('drop', (event) => {
   if (files.length) selectFile(files[0]);
   if (files.length > 1) showError(`Un seul fichier à la fois : seul « ${files[0].name} » est retenu.`);
 });
-document.querySelector('#sample-file').addEventListener('click', () => {
-  selectFile(new File(['Bonjour depuis BridgeOps !\n'], 'exemple.txt', { type: 'text/plain' }));
+document.querySelector('#example-file').addEventListener('click', () => {
+  selectFile(new File(['numero,montant\nF-001,120.50\n'], 'facture-exemple.csv', { type: 'text/csv' }));
 });
 
 async function refreshTransfers() {
@@ -50,7 +50,7 @@ async function refreshTransfers() {
   const list = document.querySelector('#transfers');
   // Remplacer la liste pendant qu'un bouton a le focus le ferait perdre au clavier.
   if (!list.contains(document.activeElement)) {
-    list.replaceChildren(...items.map((item) => transferCard(item, refreshNow)));
+    list.replaceChildren(...items.map((item) => transferCard(item, () => refreshNow())));
     if (!total) list.append(element('p', 'muted', 'Ton premier envoi apparaîtra ici.'));
   }
 
@@ -62,17 +62,8 @@ async function refreshTransfers() {
   return items.some(isActive);
 }
 
-// Affiche tout de suite un changement, puis suit l'envoi jusqu'à sa fin.
-async function refreshNow() {
-  document.activeElement.blur();
-  if (await refreshTransfers()) setTimeout(refreshNowQuietly, 1000);
-}
-async function refreshNowQuietly() {
-  if (await refreshTransfers().catch(() => false)) setTimeout(refreshNowQuietly, 1000);
-}
-
-document.querySelector('#previous').addEventListener('click', () => { page -= 1; refreshTransfers(); });
-document.querySelector('#next').addEventListener('click', () => { page += 1; refreshTransfers(); });
+document.querySelector('#previous').addEventListener('click', () => { page -= 1; refreshNow(); });
+document.querySelector('#next').addEventListener('click', () => { page += 1; refreshNow(); });
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -99,4 +90,4 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
-poll(refreshTransfers);
+const refreshNow = poll(refreshTransfers);

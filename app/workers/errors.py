@@ -44,10 +44,10 @@ def explain(exc: Exception, stage: Stage, server_name: str) -> Explanation:
         isinstance(exc, HttpResponseError) and exc.status_code in (401, 403)
     ):
         return Explanation(
-            f"« {server_name} » a refusé les identifiants. Vérifie-les dans la page Destinataires.", False
+            f"« {server_name} » a refusé les identifiants. Vérifie-les dans « Emplacements ».", False
         )
     if isinstance(exc, NoMatchingFileError):
-        return Explanation(f"Aucun fichier à envoyer n'a été trouvé sur « {server_name} ».", False)
+        return Explanation(f"Le fichier attendu n'est pas sur « {server_name} ».", False)
     if isinstance(exc, FileNotFoundError):
         if stage is Stage.DESTINATION:
             return Explanation(f"Le dossier de destination est introuvable sur « {server_name} ».", False)
@@ -57,7 +57,7 @@ def explain(exc: Exception, stage: Stage, server_name: str) -> Explanation:
         return Explanation(f"« {server_name} » refuse {action}.", False)
     if isinstance(exc, HttpResponseError) and exc.status_code and 400 <= exc.status_code < 500:
         return Explanation(
-            f"« {server_name} » a refusé la demande. Vérifie le nom du conteneur dans la page Destinataires.",
+            f"« {server_name} » a refusé la demande. Vérifie le nom du conteneur.",
             False,
         )
     if isinstance(exc, socket.gaierror):

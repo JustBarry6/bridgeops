@@ -1,17 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Modifier {{ connection.name }} — BridgeOps{% endblock %}
 {% block main %}
-<p><a href="/dashboard/recipients">Retour aux destinataires</a></p>
+<p><a href="/dashboard/locations">Retour aux emplacements</a></p>
 <h1>Modifier {{ connection.name }}</h1>
-<form method="post" action="/dashboard/connections/{{ connection.id }}/edit" class="panel" data-recipient-form>
+<form data-ajax data-next="/dashboard/locations" action="/dashboard/locations/{{ connection.id }}" class="panel" data-location-form>
   <div class="fields">
     <div class="field field-full"><label for="name">Nom affiché dans BridgeOps</label><input id="name" name="name" value="{{ connection.name }}" required></div>
     {% with prefix="edit" %}
     {% if connection.type.value == "sftp" %}{% include "_sftp_fields.html" %}{% else %}{% include "_azure_fields.html" %}{% endif %}
     {% endwith %}
   </div>
-  {% with label="Enregistrer" %}{% include "_recipient_actions.html" %}{% endwith %}
+  {% with label="Enregistrer" %}{% include "_location_actions.html" %}{% endwith %}
 </form>
-<script src="/static/transfers.js?v=1"></script>
-<script src="/static/recipients.js?v=1"></script>
+<script src="/static/locations.js?v=1" defer></script>
 {% endblock %}

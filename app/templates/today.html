@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Aujourd'hui — BridgeOps{% endblock %}
+{% block main %}
+<div class="page-head">
+  <h1>Aujourd'hui</h1>
+  <a class="btn" href="/dashboard/flows/new">Créer un flux</a>
+</div>
+<p id="summary" class="day-summary" aria-live="polite"></p>
+<p id="page-error" class="error-message" role="alert" hidden></p>
+
+<div id="hint" class="panel hint" hidden>
+  <p><strong>À toi de jouer.</strong> Un flux attend une facture. Va dans <a href="/dashboard/send">Envoi rapide</a>, prends la facture d'exemple et envoie-la au « Serveur de démo ». Reviens ici : le flux la trouvera tout seul.</p>
+</div>
+
+<ol id="board" class="board"></ol>
+
+<section id="empty" class="panel empty" hidden>
+  <h2>Rien de prévu pour l'instant</h2>
+  <p class="muted">Un flux dit quels fichiers envoyer, vers où, et quand. BridgeOps s'occupe du reste, et te prévient si un fichier n'arrive pas.</p>
+  <form data-ajax action="/dashboard/flows/example">
+    <input type="hidden" name="timezone">
+    <div class="actions">
+      <button type="submit" class="btn">Charger une journée d'exemple</button>
+      <a class="btn btn-quiet" href="/dashboard/flows/new">Créer mon premier flux</a>
+    </div>
+  </form>
+</section>
+
+<script src="/static/transfers.js?v=2" defer></script>
+<script src="/static/today.js?v=1" defer></script>
+{% endblock %}

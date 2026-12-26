@@ -1,16 +1,4 @@
-// Fonctions partagées par les pages qui affichent des envois.
-
-async function request(url, options) {
-  let response;
-  try {
-    response = await fetch(url, options);
-  } catch {
-    throw new Error('BridgeOps ne répond pas. Vérifie ta connexion.');
-  }
-  if (response.ok) return response.redirected ? null : response.json();
-  const body = await response.json().catch(() => ({}));
-  throw new Error(typeof body.detail === 'string' ? body.detail : 'La demande a échoué.');
-}
+// Affichage d'un envoi, partagé par plusieurs pages.
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -29,6 +17,10 @@ function formatDate(iso) {
   return new Date(iso).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+function formatTime(iso) {
+  return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
+
 function isActive(transfer) {
   return ['queued', 'running'].includes(transfer.status);
 }
@@ -38,7 +30,8 @@ function transferSteps(transfer) {
   const { status } = transfer;
   const completed = status === 'completed';
   const sent = completed || Boolean(transfer.sent_at);
-  const pending = { failed: 'failed', running: 'current', queued: 'current' }[status] || 'todo';
+  const pending = { failed: 'failed', running: 'current', queued: 'current', waiting: 'current' }[status] || 'todo';
+  if (status === 'waiting') return [['Attend le fichier', 'current'], ['Envoyé', 'todo'], ['Vérifié', 'todo']];
   return [
     ['Reçu', 'done'],
     ['Envoyé', sent ? 'done' : pending],
@@ -52,10 +45,10 @@ function statusSentence(transfer) {
   const { status, recipient } = transfer;
   if (status === 'completed') {
     return transfer.verified_at
-      ? `Bien arrivé sur « ${recipient} » : le fichier relu est identique à l'original.`
+      ? `Bien arrivé sur « ${recipient} » : le contenu relu est identique à l'original.`
       : `Envoyé à « ${recipient} », sans contrôle à l'arrivée.`;
   }
-  if (status === 'scheduled') return `Prévu le ${formatDate(transfer.scheduled_at)}.`;
+  if (status === 'waiting') return `Le fichier n'est pas encore là. BridgeOps l'attend jusqu'à ${formatTime(transfer.deadline_at)}.`;
   if (status === 'cancelled') return 'Annulé.';
   if (status === 'failed') return transfer.error_message || "L'envoi a échoué.";
   if (transfer.next_attempt_at) {
@@ -103,18 +96,9 @@ function transferCard(transfer, onChange) {
   if (transfer.status === 'failed') {
     footer.append(actionButton('Réessayer', `/dashboard/api/transfers/${transfer.id}/retry`, onChange));
   }
-  if (transfer.status === 'scheduled') {
-    footer.append(actionButton('Annuler', `/dashboard/transfers/${transfer.id}/cancel`, onChange));
+  if (transfer.status === 'waiting') {
+    footer.append(actionButton("Ne plus attendre", `/dashboard/api/transfers/${transfer.id}/cancel`, onChange));
   }
   card.append(header, steps, footer);
   return card;
-}
-
-// Rafraîchit vite tant qu'un envoi est en cours, lentement sinon.
-function poll(refresh) {
-  const tick = async () => {
-    const active = await refresh().catch(() => false);
-    setTimeout(tick, active ? 1000 : 8000);
-  };
-  tick();
 }

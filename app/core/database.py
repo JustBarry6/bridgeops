@@ -29,7 +29,11 @@ ADDED_COLUMNS = {
         "verified_at": "TIMESTAMP",
         "next_attempt_at": "TIMESTAMP",
         "error_message": "TEXT",
-        "schedule_id": "UUID REFERENCES schedules(id) ON DELETE SET NULL",
+        "flow_id": "UUID REFERENCES flows(id) ON DELETE SET NULL",
+        "parent_run_id": "UUID REFERENCES transfers(id)",
+        "planned_at": "TIMESTAMP",
+        "deadline_at": "TIMESTAMP",
+        "late_alerted_at": "TIMESTAMP",
     },
 }
 
@@ -60,7 +64,7 @@ def ensure_legacy_schema_compatibility() -> None:
             ).fetchall()
             for (type_name,) in enum_types:
                 quoted_type_name = connection.dialect.identifier_preparer.quote(type_name)
-                for label in ("scheduled", "cancelled"):
+                for label in ("scheduled", "cancelled", "waiting"):
                     connection.execute(
                         text(f"ALTER TYPE {quoted_type_name} ADD VALUE IF NOT EXISTS '{label}'")
                     )

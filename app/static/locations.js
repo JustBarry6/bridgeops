@@ -1,11 +1,11 @@
-const recipientForm = document.querySelector('[data-recipient-form]');
-const testButton = recipientForm.querySelector('[data-test]');
-const testResult = recipientForm.querySelector('[data-test-result]');
-const typeChoices = recipientForm.querySelectorAll('input[type="radio"][name="type"]');
+const locationForm = document.querySelector('[data-location-form]');
+const testButton = locationForm.querySelector('[data-test]');
+const testResult = locationForm.querySelector('[data-test-result]');
+const typeChoices = locationForm.querySelectorAll('input[type="radio"][name="type"]');
 
 function showTypeFields() {
-  const chosen = recipientForm.querySelector('input[name="type"]:checked');
-  recipientForm.querySelectorAll('[data-type]').forEach((group) => {
+  const chosen = locationForm.querySelector('input[name="type"]:checked');
+  locationForm.querySelectorAll('[data-type]').forEach((group) => {
     const visible = group.dataset.type === chosen.value;
     group.hidden = !visible;
     group.disabled = !visible;
@@ -24,22 +24,22 @@ function showResult(ok, message) {
 
 // Un résultat ne vaut que pour les valeurs testées.
 let testNumber = 0;
-recipientForm.addEventListener('input', () => {
+locationForm.addEventListener('input', () => {
   testNumber += 1;
   testResult.hidden = true;
 });
 
 testButton.addEventListener('click', async () => {
-  if (!recipientForm.reportValidity()) return;
+  if (!locationForm.reportValidity()) return;
   testNumber += 1;
   const currentTest = testNumber;
   testButton.disabled = true;
   testButton.textContent = 'Test en cours…';
   let outcome;
   try {
-    outcome = await request('/dashboard/api/connections/test', {
+    outcome = await request('/dashboard/locations/test', {
       method: 'POST',
-      body: new FormData(recipientForm),
+      body: new FormData(locationForm),
     });
   } catch (error) {
     outcome = { ok: false, message: error.message };

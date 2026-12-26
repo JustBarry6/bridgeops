@@ -8,7 +8,7 @@ x-app: &app
     DATABASE_URL: ${DATABASE_URL:-postgresql://bridgeops:bridgeops@postgres:5432/bridgeops}
     REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     # Compte de développement public d'Azurite, sans valeur hors de cette machine.
-    AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;}
+    DEMO_AZURE_CONNECTION_STRING: ${DEMO_AZURE_CONNECTION_STRING:-DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;}
     SMTP_HOST: ${SMTP_HOST:-mailpit}
 
 services:

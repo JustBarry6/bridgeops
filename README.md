@@ -1,88 +1,90 @@
 # BridgeOps
 
-
-![status](https://img.shields.io/badge/status-en%20d%C3%A9veloppement-yellow)
 ![CI](https://github.com/JustBarry6/bridgeops/actions/workflows/ci.yml/badge.svg)
 
-BridgeOps est un petit projet personnel pour orchestrer des transferts de fichiers. L’idée est simple: prendre un fichier source, l’envoyer vers une destination, garder l’historique, et repartir proprement en cas d’échec.
+**Des fichiers qui partent à l'heure, dans le bon ordre, et quelqu'un de prévenu quand l'un d'eux n'arrive pas.**
 
-## Ce que fait le projet
+![La journée dans BridgeOps : un envoi a échoué, les deux suivants l'attendent](docs/aujourdhui.png)
 
-- envoie un fichier déposé dans le navigateur, ou déjà présent sur un serveur
-- vérifie à l’arrivée que le fichier est identique à l’original
-- explique un échec en français et permet de réessayer
-- lance l’exécution en asynchrone via Redis + Celery
-- enregistre un log par tentative
-- retente automatiquement en cas d’échec
-- reprend un transfert abandonné si le worker s’arrête brutalement
-- limite les sources locales à un seul dossier du serveur
-- gère deux types de destination: SFTP et Azure Blob Storage
-- chiffre les credentials en base
+## Pourquoi
 
-## Architecture
+Pendant mon stage, j'ai travaillé sur une *gateway*, un programme qui transfère des fichiers d'un serveur à l'autre. Elle ne décidait de rien : elle exécutait ce que lui commandait Control-M, un autre logiciel, chargé du planning.
 
-```mermaid
-flowchart TD
-	UI[Client / dashboard Jinja2] --> API[API FastAPI]
-	API --> DB[(PostgreSQL)]
-	API --> Q[Redis / broker]
-	Q --> W[Worker Celery]
-	W --> SFTP[SFTP test / serveur distant]
-	W --> AZ[Azure Blob Storage / Azurite]
-	W --> DB
-```
+J'ai voulu voir ce que donnerait une seule application, plus légère, qui fait les deux : décider quand un fichier doit partir, l'envoyer, puis vérifier qu'il est bien arrivé.
 
-| Brique | Techno |
-|---|---|
-| API | FastAPI |
-| Authentification | JWT |
-| Asynchrone | Redis + Celery |
-| Base de données | PostgreSQL |
-| Stockage fichiers | SFTP, Azure Blob Storage |
-| Dév local | Azurite, conteneur SFTP de test |
-| Frontend | Jinja2 + HTML |
-| Conteneurisation | Docker Compose |
-| Tests | Pytest |
-| CI | GitHub Actions |
+BridgeOps est un projet personnel. Il n'a pas été utilisé dans cette entreprise et ne prétend pas remplacer Control-M.
 
-## Pourquoi ces choix
+## Ce que ça fait
 
-J’ai choisi FastAPI pour rester sur un backend léger, lisible et bien adapté à l’async.
+Prenons une boutique. Chaque matin, les ventes de la veille doivent arriver avant le stock, et le stock avant le rapport de la direction.
 
-Celery + Redis permet de gérer les tâches longues et les retries sans bricolage maison.
+- **Planifier.** Un flux part à heure fixe, à la suite d'un autre, ou à la main.
+- **Attendre.** Si le fichier n'est pas encore là, BridgeOps patiente jusqu'à l'heure limite.
+- **Vérifier.** Il relit chaque fichier à l'arrivée et le compare à l'original.
+- **Bloquer.** Si les ventes n'arrivent pas, le stock et le rapport ne partent pas avec des données incomplètes.
+- **Prévenir.** Un e-mail dit ce qui a échoué, pourquoi, et ce qui attend à cause de lui.
+- **Reprendre.** Un clic sur « Réessayer » relance l'envoi, puis toute la suite.
 
-PostgreSQL colle bien au modèle du projet: transferts, historique et credentials sont des données relationnelles.
-
-Pour les credentials, j’utilise `Fernet` parce que c’est simple à mettre en place pour un projet portfolio. En production, l’évolution logique serait plutôt un vrai gestionnaire de secrets.
-
-Azurite et le serveur SFTP de test servent à bosser localement sans dépendre d’un service externe.
-
-Pendant un transfert, le worker enregistre un signal en base toutes les 10 secondes. Celery Beat vérifie toutes les 30 secondes les transferts en cours et relance ceux dont le signal a plus de 60 secondes, trois fois au maximum.
+Les fichiers voyagent entre des serveurs SFTP et Azure Blob Storage, dans les deux sens.
 
 ## Essayer
 
-Il faut seulement Docker Desktop. Il n’y a rien à configurer.
+Il faut seulement Docker Desktop. Il n'y a rien à configurer.
 
 ```bash
 docker compose up --build --wait
 ```
 
 1. Ouvre `http://localhost:8000` et clique sur « Essayer sans compte ».
-2. Dépose un fichier, ou prends l’exemple proposé, puis clique sur « Envoyer ».
-3. Suis les trois étapes : Reçu, Envoyé, Vérifié. BridgeOps relit le fichier à l’arrivée et compare son empreinte SHA-256 à l’original.
+2. Clique sur « Charger une journée d'exemple ». Trois flux partent l'un après l'autre, et un quatrième attend une facture.
+3. Dans « Envoi rapide », envoie la facture d'exemple au « Serveur de démo ». Le flux qui l'attendait la trouve tout seul.
 
-Pour voir BridgeOps se rattraper, coupe le serveur de démo avec `docker compose stop sftp-test`, envoie un fichier au « Serveur de démo », puis relance-le avec `docker compose start sftp-test`. BridgeOps réessaie pendant environ 35 secondes. Passé ce délai, l’envoi échoue et un bouton « Réessayer » apparaît.
+Pour voir une panne :
 
-Dans « Automatique », tu peux programmer un envoi chaque jour. S’il échoue, BridgeOps envoie un e-mail. En local, il arrive dans une boîte de test : `http://localhost:8025`.
+1. Arrête le serveur de démo avec `docker compose stop sftp-test`.
+2. Lance « Ventes du jour ». Après quatre essais, en 35 secondes environ, le flux échoue et les suivants sont bloqués.
+3. Lis l'alerte dans la boîte de test, sur `http://localhost:8025`.
+4. Relance le serveur avec `docker compose start sftp-test`, puis clique sur « Réessayer ».
 
-Les réglages facultatifs sont décrits dans `.env.example`. Les secrets sont générés dans `data/` au premier démarrage : si tu perds ce dossier, il faudra enregistrer à nouveau tes destinataires.
+## Comment ça marche
 
-Un fichier déposé est effacé de BridgeOps dès qu’il est arrivé. En cas d’échec, il est gardé pour pouvoir réessayer.
+```mermaid
+flowchart LR
+    UI[Navigateur] --> API[API FastAPI]
+    API --> DB[(PostgreSQL)]
+    API --> Q[Redis]
+    B[Celery Beat] -->|toutes les 20 s : quels flux sont à lancer ?| Q
+    Q --> W[Worker Celery]
+    W --> DB
+    W <--> S[Serveur SFTP]
+    W <--> A[Azure Blob Storage]
+    W -->|échec ou retard| M[E-mail]
+```
 
-La documentation de l’API est sur `http://localhost:8000/docs`.
+| Problème | Choix |
+|---|---|
+| Deux planificateurs pourraient lancer le même flux. | Chaque flux est verrouillé en base (`FOR UPDATE SKIP LOCKED`). Le passage et la date du suivant sont enregistrés ensemble. |
+| Un worker peut mourir en plein envoi. | Il signale en base qu'il est vivant toutes les 10 secondes. Sans signal depuis 60 secondes, l'envoi est repris, trois fois au maximum. |
+| Un fichier peut arriver abîmé. | Son empreinte SHA-256 est recalculée à l'arrivée. Si le serveur interdit la relecture, l'envoi est affiché comme non vérifié. |
+| « 8 h » change avec l'heure d'été. | L'heure est gardée avec son fuseau, et chaque date de départ est recalculée. |
+| Deux flux pourraient s'attendre l'un l'autre. | La boucle est refusée à l'enregistrement. |
+| Les mots de passe des serveurs sont sensibles. | Ils sont chiffrés en base et ne sont jamais renvoyés au navigateur. |
 
-## Tests
+## Limites connues
+
+- L'identité d'un serveur SFTP n'est pas encore vérifiée à la connexion.
+- Un utilisateur peut viser n'importe quelle adresse, y compris sur le réseau interne : à restreindre avant une mise en ligne publique.
+- L'alerte de retard ne concerne que les flux déjà partis. Un flux bloqué est cité dans l'alerte de celui qui le bloque.
+- Les colonnes ajoutées à la base le sont au démarrage, sans outil de migration.
+
+## Réglages et tests
+
+Les réglages facultatifs sont décrits dans `.env.example`. Les secrets sont générés dans `data/` au premier démarrage : si tu perds ce dossier, il faudra enregistrer à nouveau tes emplacements.
+
+La documentation de l'API est sur `http://localhost:8000/docs`.
+
+Les tests ont besoin des services lancés :
 
 ```bash
-pytest
+docker compose exec api pytest
 ```

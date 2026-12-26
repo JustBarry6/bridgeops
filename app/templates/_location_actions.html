@@ -2,7 +2,8 @@
 <input type="hidden" name="connection_id" value="{{ connection.id }}">
 <input type="hidden" name="type" value="{{ connection.type.value }}">
 {% endif %}
-<p class="muted">Le test dépose un petit fichier chez le destinataire, puis l'efface.</p>
+<p class="muted">Le test dépose un petit fichier à cet endroit, puis l'efface.</p>
+<p class="error-message" role="alert" data-error hidden></p>
 <p class="test-result" role="status" data-test-result hidden></p>
 <div class="actions">
   <button type="button" class="btn btn-quiet" data-test>Tester la connexion</button>

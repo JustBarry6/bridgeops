@@ -9,13 +9,13 @@ celery_app = Celery(
 )
 
 # Chargé par le worker seulement : ce module dépend des services, qui dépendent des tâches.
-celery_app.conf.imports = ("app.workers.schedules",)
+celery_app.conf.imports = ("app.workers.planner",)
 
 celery_app.conf.beat_schedule = {
-    "run-due-schedules": {
-        "task": "run_due_schedules",
-        "schedule": settings.schedule_check_interval_seconds,
-        "options": {"expires": settings.schedule_check_interval_seconds},
+    "plan": {
+        "task": "plan",
+        "schedule": settings.planner_interval_seconds,
+        "options": {"expires": settings.planner_interval_seconds},
     },
     "recover-stale-transfers": {
         "task": "recover_stale_transfers",

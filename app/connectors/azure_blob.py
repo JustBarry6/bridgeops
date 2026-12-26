@@ -2,9 +2,7 @@ import hashlib
 from pathlib import Path
 
 from azure.core.exceptions import AzureError
-from azure.storage.blob import BlobServiceClient, ContentSettings
-
-from app.core.config import settings
+from azure.storage.blob import BlobServiceClient, ContainerClient
 
 AZURITE_COMPATIBLE_API_VERSION = "2023-11-03"
 
@@ -20,77 +18,37 @@ def _get_blob_service_client(connection_string: str) -> BlobServiceClient:
     )
 
 
-def _ensure_container(client: BlobServiceClient, container_name: str):
+def _ensure_container(client: BlobServiceClient, container_name: str) -> ContainerClient:
     container_client = client.get_container_client(container_name)
     if not container_client.exists():
         container_client.create_container()
     return container_client
 
 
-def _file_md5(path: Path) -> str:
-    hash_md5 = hashlib.md5()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(8192), b""):
-            hash_md5.update(chunk)
-    return hash_md5.hexdigest()
-
-
-def upload_file(
-    source_path: str,
-    container_name: str,
-    transfer_id: str,
-    connection_string: str | None = None,
-) -> tuple[str, str]:
+def upload_file(source_path: str, container_name: str, blob_name: str, connection_string: str) -> None:
     path = Path(source_path)
     if not path.exists():
         raise FileNotFoundError(f"Source file not found: {source_path}")
 
-    connection_string = connection_string or settings.azure_storage_connection_string
-    blob_name = f"{transfer_id}_{path.name}"
-
-    client = _get_blob_service_client(connection_string)
-    container_client = _ensure_container(client, container_name)
-    blob_client = container_client.get_blob_client(blob_name)
-    local_hash = _file_md5(path)
-
+    container_client = _ensure_container(_get_blob_service_client(connection_string), container_name)
     with open(path, "rb") as data:
-        blob_client.upload_blob(
-            data, overwrite=True, validate_content=True,
-            content_settings=ContentSettings(content_type="application/octet-stream"),
-        )
-
-    return blob_name, local_hash
+        container_client.upload_blob(blob_name, data, overwrite=True, validate_content=True)
 
 
-def download_file(
-    container_name: str,
-    blob_name: str,
-    local_path: str,
-    connection_string: str | None = None,
-) -> None:
-    connection_string = connection_string or settings.azure_storage_connection_string
-    client = _get_blob_service_client(connection_string)
-    blob_client = client.get_container_client(container_name).get_blob_client(blob_name)
-
+def download_file(container_name: str, blob_name: str, local_path: str, connection_string: str) -> None:
+    blob_client = _get_blob_service_client(connection_string).get_blob_client(container_name, blob_name)
     with open(local_path, "wb") as f:
-        f.write(blob_client.download_blob().readall())
+        blob_client.download_blob().readinto(f)
 
 
-def list_files(
-    container_name: str,
-    prefix: str = "",
-    connection_string: str | None = None,
-) -> list[str]:
-    connection_string = connection_string or settings.azure_storage_connection_string
-    client = _get_blob_service_client(connection_string)
-    container_client = client.get_container_client(container_name)
-
+def list_files(container_name: str, prefix: str, connection_string: str) -> list[str]:
+    container_client = _get_blob_service_client(connection_string).get_container_client(container_name)
     return [blob.name for blob in container_client.list_blobs(name_starts_with=prefix or None)]
 
 
-def file_sha256(container_name: str, blob_name: str, connection_string: str | None = None) -> str:
+def file_sha256(container_name: str, blob_name: str, connection_string: str) -> str:
     """Relit le blob pour calculer son empreinte."""
-    client = _get_blob_service_client(connection_string or settings.azure_storage_connection_string)
+    client = _get_blob_service_client(connection_string)
     digest = hashlib.sha256()
     for chunk in client.get_blob_client(container_name, blob_name).download_blob().chunks():
         digest.update(chunk)

@@ -12,10 +12,9 @@ from app.core.database import get_db
 from app.models.connection import Connection
 from app.models.user import User
 from app.schemas.connection import ConnectionCreate, ConnectionOut
+from app.services.connections import validate_credentials
 
 router = APIRouter(prefix="/connections", tags=["connections"])
-
-from app.services.connections import validate_credentials as _validate_credentials
 
 
 @router.post("", response_model=ConnectionOut, status_code=201)
@@ -24,12 +23,13 @@ def create_connection(
     db: Annotated[Session, Depends(get_db)],
     current_user: User = Depends(get_current_user),
 ):
-    _validate_credentials(payload.type, payload.credentials)
+    validate_credentials(payload.type, payload.credentials)
     encrypted = encrypt(json.dumps(payload.credentials))
     connection = Connection(
         name=payload.name,
         type=payload.type,
         encrypted_credentials=encrypted,
+        default_path=payload.default_path,
         owner_id=current_user.id,
     )
     db.add(connection)

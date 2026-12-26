@@ -1,34 +1,22 @@
 import fnmatch
 import hashlib
-import json
-import os
-import posixpath
 import tempfile
 import uuid
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from pathlib import Path
 
 from celery.utils.log import get_task_logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.connectors.azure_blob import download_file as download_from_azure_blob
-from app.connectors.azure_blob import file_sha256 as azure_file_sha256
-from app.connectors.azure_blob import list_files as list_azure_files
-from app.connectors.azure_blob import upload_file as upload_to_azure_blob
-from app.connectors.sftp import download_file as download_from_sftp
-from app.connectors.sftp import file_sha256 as sftp_file_sha256
-from app.connectors.sftp import list_files as list_sftp_files
-from app.connectors.sftp import upload_file as upload_to_sftp
+from app.connectors.location import Location, open_location
 from app.core.config import settings
-from app.core.crypto import decrypt
 from app.core.database import SessionLocal
-from app.core.paths import resolve_local_source, resolve_upload, resolve_within
-from app.models.connection import Connection, ConnectionType
+from app.core.paths import resolve_upload, resolve_within
+from app.models.connection import Connection
 from app.models.transfer import Transfer, TransferStatus
-from app.workers.alerts import alert_if_automatic
+from app.services.runs import as_utc, start_following_flows
+from app.workers.alerts import send_failure_alert
 from app.workers.celery_app import celery_app
 from app.workers.errors import (
     IntegrityMismatchError,
@@ -45,186 +33,46 @@ RETRY_BACKOFF_SECONDS = 5
 MAX_RECOVERIES = 3
 
 
-class SimulatedFailure(Exception):
-    pass
-
-
-def _resolve_source_to_local(transfer: Transfer, connection: Connection | None, tmpdir: str) -> str:
-    """Renvoie un chemin local vers le fichier source, en le téléchargeant
-    d'abord si la source vient d'une connexion distante."""
-    if connection is None:
-        path = resolve_upload(transfer.source) if transfer.is_upload else resolve_local_source(transfer.source)
+def _collect_files(transfer: Transfer, source: Location | None, tmpdir: str) -> list[tuple[str, str]]:
+    """Rapatrie les fichiers à envoyer. Renvoie des couples (chemin local, nom)."""
+    if transfer.is_upload:
+        path = resolve_upload(transfer.source)
         if not path.is_file():
-            raise FileNotFoundError(f"Source file not found: {transfer.source}")
-        return str(path)
+            raise FileNotFoundError(f"Uploaded file not found: {path.name}")
+        return [(str(path), path.name)]
+    if source is None:
+        raise FileNotFoundError("This transfer has no source location")
 
-    credentials = json.loads(decrypt(connection.encrypted_credentials))
-    local_path = os.path.join(tmpdir, os.path.basename(transfer.source) or "source-file")
+    names = [name for name in source.list_files(transfer.source) if fnmatch.fnmatch(name, transfer.file_pattern)]
+    if not names:
+        raise NoMatchingFileError(f"No file matching {transfer.file_pattern!r} in {transfer.source!r}")
 
-    if connection.type == ConnectionType.SFTP:
-        download_from_sftp(
-            remote_path=transfer.source,
-            local_path=local_path,
-            host=credentials["host"],
-            port=int(credentials["port"]),
-            username=credentials["username"],
-            password=credentials.get("password"),
-            private_key=credentials.get("private_key"),
-        )
-    else:
-        container_name, _, blob_name = transfer.source.partition("/")
-        download_from_azure_blob(
-            container_name=container_name,
-            blob_name=blob_name,
-            local_path=local_path,
-            connection_string=credentials["connection_string"],
-        )
-
-    return local_path
+    files = []
+    for name in sorted(names):
+        # Le nom vient d'un serveur distant : « ../x » ne doit pas sortir de tmpdir.
+        local_path = resolve_within(tmpdir, Path(tmpdir) / name)
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        source.download(transfer.source, name, str(local_path))
+        files.append((str(local_path), name))
+    return files
 
 
-def _resolve_source_files(transfer: Transfer, connection: Connection | None, tmpdir: str) -> list[tuple[str, str]]:
-    if not transfer.file_pattern:
-        local_path = _resolve_source_to_local(transfer, connection, tmpdir)
-        return [(local_path, os.path.basename(transfer.source))]
-
-    if connection is None:
-        source_dir = resolve_local_source(transfer.source)
-        if not source_dir.is_dir():
-            raise FileNotFoundError(f"Source directory not found: {transfer.source}")
-
-        files = sorted(p for p in source_dir.glob(transfer.file_pattern) if p.is_file())
-        if not files:
-            raise NoMatchingFileError(
-                f"No files matched pattern {transfer.file_pattern!r} in {transfer.source!r}"
-            )
-        # Un filtre comme « ../* » ou un lien symbolique peut sortir du dossier.
-        return [(str(resolve_local_source(path)), path.name) for path in files]
-
-    credentials = json.loads(decrypt(connection.encrypted_credentials))
-
-    if connection.type == ConnectionType.SFTP:
-        remote_dir = transfer.source.rstrip("/") or "."
-        remote_files = list_sftp_files(
-            remote_dir=remote_dir,
-            host=credentials["host"],
-            port=int(credentials["port"]),
-            username=credentials["username"],
-            password=credentials.get("password"),
-            private_key=credentials.get("private_key"),
-        )
-        matched_files = [name for name in remote_files if fnmatch.fnmatch(name, transfer.file_pattern)]
-        if not matched_files:
-            raise NoMatchingFileError(
-                f"No files matched pattern {transfer.file_pattern!r} in {transfer.source!r}"
-            )
-
-        resolved_files: list[tuple[str, str]] = []
-        for filename in matched_files:
-            local_path = str(resolve_within(tmpdir, Path(tmpdir) / filename))
-            Path(local_path).parent.mkdir(parents=True, exist_ok=True)
-            download_from_sftp(
-                remote_path=posixpath.join(remote_dir, filename),
-                local_path=local_path,
-                host=credentials["host"],
-                port=int(credentials["port"]),
-                username=credentials["username"],
-                password=credentials.get("password"),
-                private_key=credentials.get("private_key"),
-            )
-            resolved_files.append((local_path, filename))
-        return resolved_files
-
-    container_name, _, prefix = transfer.source.partition("/")
-    blob_names = list_azure_files(
-        container_name=container_name,
-        prefix=prefix,
-        connection_string=credentials["connection_string"],
-    )
-    matched_blobs = []
-    for blob_name in blob_names:
-        relative_name = blob_name[len(prefix):].lstrip("/") if prefix else blob_name
-        if fnmatch.fnmatch(relative_name, transfer.file_pattern):
-            matched_blobs.append((blob_name, relative_name))
-
-    if not matched_blobs:
-        raise NoMatchingFileError(
-            f"No blobs matched pattern {transfer.file_pattern!r} in {transfer.source!r}"
-        )
-
-    resolved_files = []
-    for blob_name, relative_name in matched_blobs:
-        local_path = str(resolve_within(tmpdir, Path(tmpdir) / relative_name))
-        Path(local_path).parent.mkdir(parents=True, exist_ok=True)
-        download_from_azure_blob(
-            container_name=container_name,
-            blob_name=blob_name,
-            local_path=local_path,
-            connection_string=credentials["connection_string"],
-        )
-        resolved_files.append((local_path, relative_name))
-    return resolved_files
-
-
-def _local_sha256(path: str) -> str:
-    with open(path, "rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
-
-
-def _upload_to_destination(
-    local_path: str, transfer: Transfer, connection: Connection | None
-) -> tuple[str, Callable[[], str]]:
-    """Envoie un fichier. Renvoie son emplacement à l'arrivée et une fonction qui
-    le relit pour calculer son empreinte."""
-    credentials = json.loads(decrypt(connection.encrypted_credentials)) if connection else {}
-
-    if connection and connection.type == ConnectionType.SFTP:
-        remote_path = transfer.destination
-        if transfer.file_pattern:
-            remote_path = posixpath.join(transfer.destination.rstrip("/"), os.path.basename(local_path))
-        server = {
-            "host": credentials["host"],
-            "port": int(credentials["port"]),
-            "username": credentials["username"],
-            "password": credentials.get("password"),
-            "private_key": credentials.get("private_key"),
-        }
-        upload_to_sftp(source_path=local_path, remote_path=remote_path, **server)
-        return remote_path, partial(sftp_file_sha256, remote_path, **server)
-
-    connection_string = credentials.get("connection_string")
-    blob_name, _ = upload_to_azure_blob(
-        source_path=local_path,
-        container_name=transfer.destination,
-        transfer_id=str(transfer.id),
-        connection_string=connection_string,
-    )
-    return (
-        f"{transfer.destination}/{blob_name}",
-        partial(azure_file_sha256, transfer.destination, blob_name, connection_string),
-    )
+def _arrived_intact(files: list[tuple[str, str]], transfer: Transfer, destination: Location) -> bool:
+    """Compare chaque fichier relu à destination avec l'original. Renvoie False si
+    le serveur accepte les dépôts mais interdit la relecture."""
+    for local_path, name in files:
+        try:
+            remote_hash = destination.sha256(transfer.destination, name)
+        except PermissionError:
+            return False
+        with open(local_path, "rb") as local:
+            if remote_hash != hashlib.file_digest(local, "sha256").hexdigest():
+                raise IntegrityMismatchError(f"Checksum mismatch for {name}")
+    return True
 
 
 def _get_connection(db: Session, connection_id: uuid.UUID | None) -> Connection | None:
-    if connection_id is None:
-        return None
-    connection = db.get(Connection, connection_id)
-    if connection is None:
-        raise ValueError(f"Connection {connection_id} not found")
-    return connection
-
-
-def _verify(sent_files: list[tuple[str, str, Callable[[], str]]]) -> bool:
-    """Compare chaque fichier relu à destination avec l'original. Renvoie False si
-    le serveur accepte les dépôts mais interdit la relecture."""
-    for local_path, location, read_remote_hash in sent_files:
-        try:
-            remote_hash = read_remote_hash()
-        except PermissionError:
-            return False
-        if remote_hash != _local_sha256(local_path):
-            raise IntegrityMismatchError(f"Checksum mismatch for {location}")
-    return True
+    return db.get(Connection, connection_id) if connection_id else None
 
 
 def _delete_upload(transfer: Transfer) -> None:
@@ -233,12 +81,25 @@ def _delete_upload(transfer: Transfer) -> None:
     path.parent.rmdir()
 
 
+def _wait_for_file(db: Session, transfer: Transfer, attempt: int) -> None:
+    """Le fichier n'est pas encore là, mais l'heure limite n'est pas passée :
+    le planificateur relancera ce transfert un peu plus tard."""
+    transfer.status = TransferStatus.WAITING
+    transfer.next_attempt_at = datetime.now(UTC) + timedelta(seconds=settings.file_check_interval_seconds)
+    # Une seule ligne de journal, même après des centaines de vérifications.
+    transfer.log = transfer.log.removesuffix(f"Attempt {attempt} started\n")
+    line = f"Waiting for a file matching {transfer.file_pattern!r}\n"
+    if line not in transfer.log:
+        transfer.log += line
+    db.commit()
+
+
 @celery_app.task(name="execute_transfer", bind=True, max_retries=MAX_RETRIES)
 def execute_transfer(self, transfer_id: str):
     db = SessionLocal()
     attempt = self.request.retries + 1
     stage = Stage.PREPARATION
-    server_name = "Azure par défaut"
+    server_name = "BridgeOps"
     transfer = None
 
     try:
@@ -263,28 +124,27 @@ def execute_transfer(self, transfer_id: str):
         transfer.log += f"Attempt {attempt} started\n"
         db.commit()
 
-        if settings.simulate_failure and attempt == 1:
-            raise SimulatedFailure("Simulated network timeout")
-
-        source_connection = _get_connection(db, transfer.source_connection_id)
-        destination_connection = _get_connection(db, transfer.destination_connection_id)
+        source = _get_connection(db, transfer.source_connection_id)
+        destination = _get_connection(db, transfer.destination_connection_id)
+        if destination is None:
+            raise ValueError("This transfer has no destination location")
 
         with transfer_heartbeat(transfer.id), tempfile.TemporaryDirectory() as tmpdir:
             stage = Stage.SOURCE
-            server_name = source_connection.name if source_connection else "BridgeOps"
-            source_files = _resolve_source_files(transfer, source_connection, tmpdir)
+            server_name = source.name if source else "BridgeOps"
+            files = _collect_files(transfer, open_location(source) if source else None, tmpdir)
+            transfer.file_size = sum(Path(local_path).stat().st_size for local_path, _ in files)
 
             stage = Stage.DESTINATION
-            server_name = destination_connection.name if destination_connection else "Azure par défaut"
-            sent_files = []
-            for local_path, original_name in source_files:
-                location, read_remote_hash = _upload_to_destination(local_path, transfer, destination_connection)
-                sent_files.append((local_path, location, read_remote_hash))
-                transfer.log += f"Attempt {attempt}: sent {original_name} -> {location}\n"
+            server_name = destination.name
+            target = open_location(destination)
+            for local_path, name in files:
+                target.upload(local_path, transfer.destination, name)
+                transfer.log += f"Attempt {attempt}: sent {name} to {transfer.destination}\n"
             transfer.sent_at = datetime.now(UTC)
             db.commit()
 
-            if _verify(sent_files):
+            if _arrived_intact(files, transfer, target):
                 transfer.verified_at = datetime.now(UTC)
                 transfer.log += f"Attempt {attempt}: SHA-256 checked at destination\n"
             else:
@@ -292,16 +152,28 @@ def execute_transfer(self, transfer_id: str):
 
         transfer.status = TransferStatus.COMPLETED
         transfer.error_message = None
-        transfer.log += f"Attempt {attempt} succeeded: {len(sent_files)} file(s)\n"
+        transfer.log += f"Attempt {attempt} succeeded: {len(files)} file(s)\n"
+        # Les passages suivants sont enregistrés avec l'arrivée de celui-ci. Si le
+        # worker s'arrête ici, recover_stale_transfers les mettra en file.
+        following = start_following_flows(db, transfer)
+        db.commit()
+        for run in following:
+            run.celery_task_id = execute_transfer.delay(str(run.id)).id
         db.commit()
 
     # Toute erreur doit finir en nouvelle tentative ou en échec expliqué, jamais
     # en transfert bloqué sur « running ».
     except Exception as exc:
-        logger.exception("Transfer %s failed on attempt %s", transfer_id, attempt)
         db.rollback()
-        if transfer is None:
+        if transfer is None or transfer.status == TransferStatus.COMPLETED:
             raise
+
+        file_is_missing = stage is Stage.SOURCE and isinstance(exc, FileNotFoundError)
+        if file_is_missing and transfer.deadline_at and as_utc(transfer.deadline_at) > datetime.now(UTC):
+            _wait_for_file(db, transfer, attempt)
+            return
+
+        logger.exception("Transfer %s failed on attempt %s", transfer_id, attempt)
         explanation = explain(exc, stage, server_name)
         detail = str(exc) or type(exc).__name__
         transfer.error_message = explanation.message
@@ -317,7 +189,7 @@ def execute_transfer(self, transfer_id: str):
         transfer.log += f"Attempt {attempt} failed: {detail}. Marking as failed.\n"
         transfer.status = TransferStatus.FAILED
         db.commit()
-        alert_if_automatic(transfer)
+        send_failure_alert(transfer)
     else:
         # Conservé en cas d'échec, pour permettre de réessayer sans redéposer.
         if transfer.is_upload:
@@ -380,5 +252,5 @@ def recover_stale_transfers() -> int:
 
         db.commit()
         for transfer in lost_for_good:
-            alert_if_automatic(transfer)
+            send_failure_alert(transfer)
         return len(stale_transfers) + len(never_queued)

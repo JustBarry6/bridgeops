@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block title %}{{ item.name }} — BridgeOps{% endblock %}
 {% block main %}
-<p><a href="/dashboard">Retour aux envois</a></p>
+<p><a href="{{ "/dashboard" if transfer.flow_id else "/dashboard/send" }}">{{ "Retour à la journée" if transfer.flow_id else "Retour aux envois" }}</a>{% if transfer.flow_id %}, <a href="/dashboard/flows/{{ transfer.flow_id }}">voir le flux</a>{% endif %}</p>
 <div id="transfer" data-id="{{ item.id }}"></div>
 
 <details class="panel">
   <summary>Journal technique</summary>
-  <p class="muted">De {{ transfer.source if not transfer.is_upload else "ton ordinateur" }} vers {{ transfer.destination }}</p>
+  <p class="muted">De {% if transfer.is_upload %}ton ordinateur{% else %}« {{ source or "emplacement supprimé" }} », {{ transfer.source }}/{{ transfer.file_pattern }}{% endif %} vers « {{ item.recipient }} », {{ transfer.destination }}</p>
   <pre>{{ transfer.log }}</pre>
 </details>
-<script src="/static/transfers.js?v=1"></script>
-<script>
+<script src="/static/transfers.js?v=2" defer></script>
+<script type="module">
   const holder = document.querySelector('#transfer');
   let previousStatus = {{ item.status | tojson }};
   const refresh = () => request(`/dashboard/api/transfers/${holder.dataset.id}`).then((transfer) => {

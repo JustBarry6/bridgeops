@@ -7,12 +7,13 @@ from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.core.database import Base
-from app.models.schedule import Schedule  # noqa: F401
+from app.models.flow import Flow  # noqa: F401
 from app.models.user import User  # noqa: F401
 
 
 class TransferStatus(str, enum.Enum):
-    SCHEDULED = "scheduled"
+    SCHEDULED = "scheduled"  # ancien envoi unique programmé, remplacé par les flux
+    WAITING = "waiting"  # le fichier à envoyer n'est pas encore là
     QUEUED = "queued"
     RUNNING = "running"
     COMPLETED = "completed"
@@ -48,13 +49,14 @@ class Transfer(Base):
     next_attempt_at = Column(DateTime, nullable=True)
     # Explication de l'échec destinée à l'utilisateur ; le détail technique va dans log.
     error_message = Column(Text, nullable=True)
-    priority = Column(Integer, default=0)
     log = Column(Text, default="")
     created_at = Column(DateTime, default=lambda: datetime.now(UTC))
     updated_at = Column(DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
 
-    # Renseigné quand le transfert vient d'un envoi automatique.
-    schedule_id = Column(
-        UUID(as_uuid=True), ForeignKey("schedules.id", ondelete="SET NULL"), nullable=True, index=True
-    )
+    # Renseignés quand le transfert est le passage d'un flux.
+    flow_id = Column(UUID(as_uuid=True), ForeignKey("flows.id", ondelete="SET NULL"), nullable=True, index=True)
+    parent_run_id = Column(UUID(as_uuid=True), ForeignKey("transfers.id"), nullable=True)
+    planned_at = Column(DateTime, nullable=True)
+    deadline_at = Column(DateTime, nullable=True)
+    late_alerted_at = Column(DateTime, nullable=True)
     owner_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)

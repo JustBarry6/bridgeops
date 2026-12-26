@@ -35,28 +35,24 @@ class Settings(BaseSettings):
 
     database_url: str
     redis_url: str
-    azure_storage_connection_string: str = "UseDevelopmentStorage=true"
 
     # Laissés vides, ces deux secrets sont générés dans data_dir au premier démarrage.
     jwt_secret_key: str = ""
     fernet_key: str = ""
 
-    simulate_failure: bool = False
     allow_public_registration: bool = True
 
     # Fichiers propres à l'application : secrets générés et fichiers déposés.
     data_dir: Path = Path("data")
     max_upload_mb: int = 100
 
-    # Seul dossier du serveur dont les fichiers peuvent servir de source locale.
-    local_source_root: str = "sample-files"
-
-    # Destinataires prêts à l'emploi, ajoutés une fois à chaque compte.
-    demo_recipients: bool = True
+    # Emplacements prêts à l'emploi, ajoutés une fois à chaque compte.
+    demo_locations: bool = True
     demo_sftp_host: str = "sftp-test"
     demo_sftp_port: int = 22
     demo_sftp_username: str = "testuser"
     demo_sftp_password: str = "testpass"
+    demo_azure_connection_string: str = ""
 
     # Alertes par e-mail. Sans smtp_host, elles sont désactivées.
     smtp_host: str = ""
@@ -68,7 +64,9 @@ class Settings(BaseSettings):
     # Adresse de BridgeOps, pour les liens des e-mails.
     public_url: str = "http://localhost:8000"
 
-    schedule_check_interval_seconds: int = 30
+    planner_interval_seconds: int = 20
+    # Délai entre deux recherches d'un fichier attendu.
+    file_check_interval_seconds: int = 20
 
     # Un transfert « running » sans signal depuis stale_after_seconds est
     # considéré comme abandonné (worker tué, machine redémarrée...).

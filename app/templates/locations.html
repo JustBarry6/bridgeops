@@ -1,10 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Destinataires — BridgeOps{% endblock %}
+{% block title %}Emplacements — BridgeOps{% endblock %}
 {% block main %}
-<h1>Destinataires</h1>
-{% if error == "connection_in_use" %}
-<p class="error-message" role="alert">Ce destinataire est utilisé par un envoi, passé ou automatique. Il ne peut pas être supprimé.</p>
-{% endif %}
+<h1>Emplacements</h1>
+<p class="muted">Les endroits où tes flux prennent et déposent des fichiers.</p>
+<p id="page-error" class="error-message" role="alert" hidden></p>
 
 <ul class="rows">
   {% for connection in connections %}
@@ -14,27 +13,27 @@
       <span class="muted">{% if connection.type.value == "sftp" %}Serveur SFTP{% else %}Azure Blob Storage{% endif %}{% if connection.is_demo %}, démo{% elif connection.default_path %}, {{ connection.default_path }}{% endif %}</span>
     </span>
     <span class="row-actions">
-      {% if not connection.is_demo %}<a class="btn btn-quiet" href="/dashboard/connections/{{ connection.id }}/edit">Modifier</a>{% endif %}
-      <form action="/dashboard/connections/{{ connection.id }}/delete" method="post">
+      {% if not connection.is_demo %}<a class="btn btn-quiet" href="/dashboard/locations/{{ connection.id }}">Modifier</a>{% endif %}
+      <form data-ajax action="/dashboard/locations/{{ connection.id }}/delete">
         <button type="submit" class="btn btn-quiet btn-danger">Supprimer</button>
       </form>
     </span>
   </li>
   {% else %}
-  <li class="muted">Aucun destinataire pour le moment.</li>
+  <li class="muted">Aucun emplacement pour le moment.</li>
   {% endfor %}
 </ul>
 
-<h2>Ajouter un destinataire</h2>
-<form action="/dashboard/connections" method="post" class="panel" data-recipient-form>
+<h2>Ajouter un emplacement</h2>
+<form data-ajax action="/dashboard/locations" class="panel" data-location-form>
   <fieldset class="guide-step">
-    <legend>1. Où veux-tu envoyer tes fichiers ?</legend>
+    <legend>1. De quel type d'endroit s'agit-il ?</legend>
     <div class="choices">
-      <label class="recipient">
+      <label class="choice">
         <input type="radio" name="type" value="sftp" checked>
         <span><strong>Serveur SFTP</strong><span class="muted">Un serveur auquel on t'a donné un accès : adresse, utilisateur, mot de passe.</span></span>
       </label>
-      <label class="recipient">
+      <label class="choice">
         <input type="radio" name="type" value="azure_blob">
         <span><strong>Azure Blob Storage</strong><span class="muted">Un compte de stockage dans le cloud de Microsoft.</span></span>
       </label>
@@ -56,8 +55,7 @@
     <div class="field"><label for="name">Nom affiché dans BridgeOps</label><input id="name" name="name" placeholder="Comptabilité" required></div>
   </fieldset>
 
-  {% with label="Ajouter" %}{% include "_recipient_actions.html" %}{% endwith %}
+  {% with label="Ajouter" %}{% include "_location_actions.html" %}{% endwith %}
 </form>
-<script src="/static/transfers.js?v=1"></script>
-<script src="/static/recipients.js?v=1"></script>
+<script src="/static/locations.js?v=1" defer></script>
 {% endblock %}

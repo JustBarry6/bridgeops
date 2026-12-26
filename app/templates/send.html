@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Envoyer un fichier — BridgeOps{% endblock %}
+{% block title %}Envoi rapide — BridgeOps{% endblock %}
 {% block main %}
-<h1>Envoyer un fichier</h1>
+<h1>Envoi rapide</h1>
+<p class="muted">Pour envoyer un fichier une seule fois, depuis ton ordinateur.</p>
 
 <form id="send-form" class="panel">
   <label id="dropzone" class="dropzone" for="file">
@@ -9,12 +10,12 @@
     <span id="drop-title" class="drop-title">Dépose un fichier ici</span>
     <span id="drop-help" class="muted">ou clique pour le choisir, {{ max_upload_mb }} Mo au maximum</span>
   </label>
-  <button type="button" id="sample-file" class="link-button">Pas de fichier sous la main ? Utiliser un exemple</button>
+  <button type="button" id="example-file" class="link-button">Pas de fichier sous la main ? Utiliser une facture d'exemple</button>
 
-  <fieldset class="recipients">
-    <legend>À qui ?</legend>
+  <fieldset class="choices">
+    <legend>Vers où ?</legend>
     {% for connection in connections %}
-    <label class="recipient">
+    <label class="choice">
       <input type="radio" name="connection_id" value="{{ connection.id }}" {% if loop.first %}checked{% endif %}>
       <span>
         <strong>{{ connection.name }}</strong>
@@ -22,7 +23,7 @@
       </span>
     </label>
     {% else %}
-    <p class="muted">Tu n'as pas encore de destinataire. <a href="/dashboard/recipients">En ajouter un</a></p>
+    <p class="muted">Tu n'as pas encore d'emplacement. <a href="/dashboard/locations">En ajouter un</a></p>
     {% endfor %}
   </fieldset>
 
@@ -31,7 +32,7 @@
 </form>
 
 <section aria-labelledby="transfers-title">
-  <h2 id="transfers-title">Mes envois</h2>
+  <h2 id="transfers-title">Mes envois rapides</h2>
   <div id="transfers" aria-live="polite"></div>
   <div class="pagination" id="pagination" hidden>
     <button type="button" class="btn btn-quiet" id="previous">Précédents</button>
@@ -40,6 +41,6 @@
   </div>
 </section>
 
-<script src="/static/transfers.js?v=1"></script>
-<script src="/static/home.js?v=1"></script>
+<script src="/static/transfers.js?v=2" defer></script>
+<script src="/static/send.js?v=1" defer></script>
 {% endblock %}
