@@ -68,11 +68,3 @@ L’API est disponible sur `http://localhost:8000`, et Swagger sur `http://local
 ```bash
 pytest
 ```
-
-## Démonstration
-
-Une courte démo du flux complet reste à ajouter: création d’un transfert, retry, puis upload final.
-
-## Licence
-
-MIT
