@@ -25,6 +25,7 @@ ADDED_COLUMNS = {
         "recovery_count": "INTEGER NOT NULL DEFAULT 0",
         "is_upload": "BOOLEAN NOT NULL DEFAULT FALSE",
         "file_size": "BIGINT",
+        "file_names": "JSON",
         "sent_at": "TIMESTAMP",
         "verified_at": "TIMESTAMP",
         "next_attempt_at": "TIMESTAMP",

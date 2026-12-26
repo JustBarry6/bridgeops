@@ -160,7 +160,7 @@ def test_file_still_missing_after_the_deadline_is_a_failure(create, db_session, 
     with patch.object(alerts.settings, "smtp_host", "smtp.example.com"), patch.object(alerts.send_alert, "delay") as alert:
         run = run_worker(run.id)
     assert run.status == TransferStatus.FAILED
-    assert "n'est pas sur" in run.error_message
+    assert "Pas de fichier" in run.error_message
     alert.assert_called_once_with(str(run.id), "failed")
 
 
@@ -197,7 +197,7 @@ def test_retry_leaves_time_to_send_the_missing_file(create, guest, db_session, s
     flow = create("A")
     make_due(db_session, flow, timedelta(seconds=1))
     run = run_worker(runs(db_session, flow)[0].id)
-    assert run.error_message == "« *.csv » n'est pas sur « Serveur de démo »."
+    assert run.error_message == "Pas de fichier « *.csv » dans « Boutique »."
 
     guest.post(f"/dashboard/api/transfers/{run.id}/retry")
     assert run_worker(run.id).status == TransferStatus.WAITING

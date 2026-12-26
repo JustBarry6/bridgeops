@@ -29,7 +29,7 @@ def _read_credentials(connection: Connection) -> dict[str, str]:
 def _get_owned(db: Session, connection_id: uuid.UUID, user: User) -> Connection:
     connection = get_owned_connection(db, connection_id, user.id)
     if connection is None:
-        raise HTTPException(404, "Cet emplacement n'existe plus.")
+        raise HTTPException(404, "Ce lieu n'existe plus.")
     return connection
 
 
@@ -101,7 +101,7 @@ def test(
 ):
     existing = _get_owned(db, connection_id, user) if connection_id else None
     if existing and existing.type != connection_type:
-        raise HTTPException(422, "Le type d'un emplacement ne peut pas changer.")
+        raise HTTPException(422, "Le type d'un lieu ne peut pas changer.")
     result = try_connection(
         form.name, connection_type, form.credentials(connection_type, existing), form.default_path
     )
@@ -147,5 +147,5 @@ def delete(connection_id: uuid.UUID, db: Session = Depends(get_db), user: User =
     except IntegrityError:
         db.rollback()
         raise HTTPException(
-            409, "Cet emplacement a servi à un flux ou à un envoi. Il est gardé pour l'historique."
+            409, "Ce lieu a servi à un envoi. Il est gardé pour l'historique."
         ) from None

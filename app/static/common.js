@@ -23,7 +23,7 @@ function poll(refresh) {
     clearTimeout(timer);
     const active = await refresh().catch(() => false);
     clearTimeout(timer);
-    timer = setTimeout(tick, active ? 1000 : 6000);
+    timer = setTimeout(tick, active ? 1000 : 3000);
   };
   tick();
   return () => {

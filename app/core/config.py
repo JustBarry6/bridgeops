@@ -64,9 +64,9 @@ class Settings(BaseSettings):
     # Adresse de BridgeOps, pour les liens des e-mails.
     public_url: str = "http://localhost:8000"
 
-    planner_interval_seconds: int = 20
+    planner_interval_seconds: int = 5
     # Délai entre deux recherches d'un fichier attendu.
-    file_check_interval_seconds: int = 20
+    file_check_interval_seconds: int = 10
 
     # Un transfert « running » sans signal depuis stale_after_seconds est
     # considéré comme abandonné (worker tué, machine redémarrée...).

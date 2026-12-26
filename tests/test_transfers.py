@@ -29,8 +29,8 @@ def sent(guest, demo, dispatched) -> uuid.UUID:
 def test_demo_locations_are_added_only_once(guest, demo):
     guest.post(f"/dashboard/locations/{demo['sftp'].id}/delete")
     page = guest.get("/dashboard/locations").text
-    assert "Serveur de démo" not in page
-    assert "Cloud de démo" in page
+    assert "Boutique" not in page
+    assert "Siège" in page
 
 
 def test_uploaded_file_is_stored_and_dispatched(guest, demo, db_session, dispatched):
@@ -84,7 +84,7 @@ def test_unreachable_server_is_explained_then_retry_works(guest, sent, storage, 
     storage.upload_error = ConnectionRefusedError("refused")
     transfer = run_worker(sent, retries=tasks.MAX_RETRIES)
     assert transfer.status == TransferStatus.FAILED
-    assert "« Serveur de démo » ne répond pas" in transfer.error_message
+    assert "« Boutique » ne répond pas" in transfer.error_message
     assert Path(transfer.source).exists()
 
     assert guest.post(f"/dashboard/api/transfers/{sent}/retry").status_code == 204

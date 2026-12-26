@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Modifier {{ connection.name }} — BridgeOps{% endblock %}
 {% block main %}
-<p><a href="/dashboard/locations">Retour aux emplacements</a></p>
+<p><a href="/dashboard/locations">Retour aux lieux</a></p>
 <h1>Modifier {{ connection.name }}</h1>
 <form data-ajax data-next="/dashboard/locations" action="/dashboard/locations/{{ connection.id }}" class="panel" data-location-form>
   <div class="fields">

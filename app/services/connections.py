@@ -57,13 +57,13 @@ def add_demo_locations(db: Session, user: User) -> None:
         # Le serveur de démo est partagé : chaque compte a son propre dossier.
         private_name = f"compte-{user.id}"
         locations = [
-            ("Serveur de démo", ConnectionType.SFTP, f"upload/{private_name}", {
+            ("Boutique", ConnectionType.SFTP, f"upload/{private_name}", {
                 "host": settings.demo_sftp_host,
                 "port": str(settings.demo_sftp_port),
                 "username": settings.demo_sftp_username,
                 "password": settings.demo_sftp_password,
             }),
-            ("Cloud de démo", ConnectionType.AZURE_BLOB, private_name, {
+            ("Siège", ConnectionType.AZURE_BLOB, private_name, {
                 "connection_string": settings.demo_azure_connection_string,
             }),
         ]

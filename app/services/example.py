@@ -23,9 +23,9 @@ def load_example(db: Session, user: User, timezone: str) -> None:
         for connection in db.query(Connection).filter(Connection.owner_id == user.id, Connection.is_demo)
     }
     if len(demo) < 2:
-        raise HTTPException(409, "L'exemple a besoin des deux emplacements de démo, et l'un d'eux a été supprimé.")
+        raise HTTPException(409, "L'exemple a besoin des lieux « Boutique » et « Siège », et l'un d'eux a été supprimé.")
     if db.query(Flow).filter(Flow.owner_id == user.id).first():
-        raise HTTPException(409, "Tu as déjà des flux.")
+        raise HTTPException(409, "Tu as déjà des envois programmés.")
 
     server, cloud = demo[ConnectionType.SFTP], demo[ConnectionType.AZURE_BLOB]
     inbox, archive = default_folder(server), default_folder(cloud)
@@ -34,7 +34,7 @@ def load_example(db: Session, user: User, timezone: str) -> None:
         location = open_location(server)
         for folder, name, content in (
             ("caisse", f"ventes-{today}.csv", "article,quantite\nlampe,3\nchaise,5\n"),
-            ("entrepot", f"stock-{today}.csv", "article,reste\nlampe,12\nchaise,2\n"),
+            ("stock", f"stock-{today}.csv", "article,reste\nlampe,12\nchaise,2\n"),
             ("rapports", f"rapport-{today}.csv", "indicateur,valeur\nventes,8\nruptures,1\n"),
         ):
             with tempfile.NamedTemporaryFile("w", suffix=".csv") as file:
@@ -61,15 +61,15 @@ def load_example(db: Session, user: User, timezone: str) -> None:
         trigger=FlowTrigger.TIME, time_of_day=time(6), days=FlowDays.EVERY_DAY, deadline=time(7),
     )
     stock = flow(
-        "Stock de l'entrepôt", "entrepot", "stock-*.csv", "stock",
+        "Stock restant", "stock", "stock-*.csv", "stock",
         trigger=FlowTrigger.AFTER, after_flow_id=sales.id,
     )
     flow(
-        "Rapport pour la direction", "rapports", "rapport-*.csv", "rapports",
+        "Rapport du jour", "rapports", "rapport-*.csv", "rapports",
         trigger=FlowTrigger.AFTER, after_flow_id=stock.id, deadline=time(8),
     )
     invoices = flow(
-        "Factures fournisseurs", "", "facture*.csv", "factures",
+        "Facture du fournisseur", "", "facture*.csv", "factures",
         trigger=FlowTrigger.TIME, time_of_day=time(9), days=FlowDays.WEEKDAYS, deadline=time(10),
     )
 

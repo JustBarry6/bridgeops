@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}BridgeOps{% endblock %}</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
-  <script src="/static/common.js?v=1" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=5">
+  <script src="/static/common.js?v=2" defer></script>
 </head>
 <body>
   {% block body %}
@@ -13,9 +13,9 @@
     <a class="brand" href="/dashboard">BridgeOps</a>
     <nav aria-label="Navigation principale">
       <a href="/dashboard" {% if page == "today" %}aria-current="page"{% endif %}>Aujourd'hui</a>
-      <a href="/dashboard/flows" {% if page == "flows" %}aria-current="page"{% endif %}>Flux</a>
-      <a href="/dashboard/locations" {% if page == "locations" %}aria-current="page"{% endif %}>Emplacements</a>
-      <a href="/dashboard/send" {% if page == "send" %}aria-current="page"{% endif %}>Envoi rapide</a>
+      <a href="/dashboard/flows" {% if page == "flows" %}aria-current="page"{% endif %}>Envois programmés</a>
+      <a href="/dashboard/locations" {% if page == "locations" %}aria-current="page"{% endif %}>Lieux</a>
+      <a href="/dashboard/send" {% if page == "send" %}aria-current="page"{% endif %}>Envoyer</a>
     </nav>
     <form method="post" action="/dashboard/logout" class="session">
       <span class="session-name">{% if user.email.endswith("@bridgeops.invalid") %}Invité{% else %}{{ user.email }}{% endif %}</span>

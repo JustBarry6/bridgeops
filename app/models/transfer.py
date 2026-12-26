@@ -2,7 +2,16 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, Text
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Text,
+)
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 
@@ -33,6 +42,8 @@ class Transfer(Base):
     is_upload = Column(Boolean, nullable=False, default=False, server_default="false")
     file_size = Column(BigInteger, nullable=True)
     file_pattern = Column(Text, nullable=True)
+    # Noms des fichiers trouvés par le dernier essai.
+    file_names = Column(JSON, nullable=True)
     destination = Column(Text, nullable=False)
     scheduled_at = Column(DateTime, nullable=True)
     celery_task_id = Column(Text, nullable=True)

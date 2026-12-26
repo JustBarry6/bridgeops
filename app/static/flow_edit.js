@@ -18,7 +18,7 @@ if (flowHistory) {
     const { items } = await request(`/dashboard/api/transfers?flow_id=${flowHistory.dataset.flow}`);
     if (!flowHistory.contains(document.activeElement)) {
       flowHistory.replaceChildren(...items.map((item) => transferCard(item, () => refreshNow())));
-      if (!items.length) flowHistory.append(element('p', 'muted', "Ce flux n'est pas encore parti."));
+      if (!items.length) flowHistory.append(element('p', 'muted', "Rien n'est encore parti."));
     }
     return items.some(isActive);
   };

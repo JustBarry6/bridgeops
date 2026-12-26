@@ -1,22 +1,31 @@
 {% extends "base.html" %}
 {% block title %}{{ item.name }} — BridgeOps{% endblock %}
 {% block main %}
-<p><a href="{{ "/dashboard" if transfer.flow_id else "/dashboard/send" }}">{{ "Retour à la journée" if transfer.flow_id else "Retour aux envois" }}</a>{% if transfer.flow_id %}, <a href="/dashboard/flows/{{ transfer.flow_id }}">voir le flux</a>{% endif %}</p>
+<p><a href="{{ "/dashboard" if transfer.flow_id else "/dashboard/send" }}">{{ "Retour à la journée" if transfer.flow_id else "Retour" }}</a></p>
+<h1>{{ item.name }}</h1>
 <div id="transfer" data-id="{{ item.id }}"></div>
+
+{% if transfer.flow_id %}
+<p id="page-error" class="error-message" role="alert" hidden></p>
+<div class="actions page-actions">
+  <form data-ajax data-next="/dashboard" action="/dashboard/flows/{{ transfer.flow_id }}/run"><button class="btn btn-quiet">Envoyer à nouveau</button></form>
+  <a class="btn btn-quiet" href="/dashboard/flows/{{ transfer.flow_id }}">Modifier l'heure ou les fichiers</a>
+</div>
+{% endif %}
 
 <details class="panel">
   <summary>Journal technique</summary>
-  <p class="muted">De {% if transfer.is_upload %}ton ordinateur{% else %}« {{ source or "emplacement supprimé" }} », {{ transfer.source }}/{{ transfer.file_pattern }}{% endif %} vers « {{ item.recipient }} », {{ transfer.destination }}</p>
+  <p class="muted">De {% if transfer.is_upload %}ton ordinateur{% else %}{{ transfer.source }}/{{ transfer.file_pattern }}{% endif %} vers {{ transfer.destination }}</p>
   <pre>{{ transfer.log }}</pre>
 </details>
-<script src="/static/transfers.js?v=3" defer></script>
+<script src="/static/transfers.js?v=4" defer></script>
 <script type="module">
   const holder = document.querySelector('#transfer');
   let previousStatus = {{ item.status | tojson }};
   const refresh = () => request(`/dashboard/api/transfers/${holder.dataset.id}`).then((transfer) => {
     // Le journal est rendu par le serveur : on recharge quand l'envoi change d'état.
     if (transfer.status !== previousStatus) window.location.reload();
-    else holder.replaceChildren(transferCard(transfer, refresh));
+    else holder.replaceChildren(transferCard(transfer, refresh, true));
     return isActive(transfer);
   });
   poll(refresh);

@@ -48,11 +48,11 @@ def explain(exc: Exception, stage: Stage, server_name: str) -> Explanation:
         isinstance(exc, HttpResponseError) and exc.status_code in (401, 403)
     ):
         return Explanation(
-            f"« {server_name} » a refusé les identifiants. Vérifie-les dans « Emplacements ».", False
+            f"« {server_name} » a refusé les identifiants. Vérifie-les dans « Lieux ».", False
         )
     if isinstance(exc, NoMatchingFileError):
-        missing = "Aucun fichier n'est" if exc.pattern == "*" else f"« {exc.pattern} » n'est pas"
-        return Explanation(f"{missing} sur « {server_name} ».", False)
+        missing = "Aucun fichier" if exc.pattern == "*" else f"Pas de fichier « {exc.pattern} »"
+        return Explanation(f"{missing} dans « {server_name} ».", False)
     if isinstance(exc, FileNotFoundError):
         if stage is Stage.DESTINATION:
             return Explanation(f"Le dossier de destination est introuvable sur « {server_name} ».", False)
@@ -72,7 +72,7 @@ def explain(exc: Exception, stage: Stage, server_name: str) -> Explanation:
         )
     if isinstance(exc, (ConnectionRefusedError, TimeoutError)):
         return Explanation(
-            f"« {server_name} » ne répond pas. Il est éteint, ou son adresse ou son port contient une erreur.", True
+            f"« {server_name} » ne répond pas. Le serveur est éteint, ou son adresse ou son port est faux.", True
         )
     if isinstance(exc, ValueError) and stage is Stage.DESTINATION:
         return Explanation(f"Les informations de connexion de « {server_name} » sont mal écrites.", False)

@@ -78,7 +78,7 @@ def send_uploaded_file(
     """Envoie un fichier déposé dans le navigateur vers un emplacement enregistré."""
     location = get_owned_connection(db, connection_id, user.id)
     if location is None:
-        raise HTTPException(404, "Cet emplacement n'existe plus.")
+        raise HTTPException(404, "Ce lieu n'existe plus.")
 
     name = _safe_filename(filename)
 

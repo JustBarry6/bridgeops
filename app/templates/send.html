@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Envoi rapide — BridgeOps{% endblock %}
+{% block title %}Envoyer un fichier — BridgeOps{% endblock %}
 {% block main %}
-<h1>Envoi rapide</h1>
-<p class="muted">Pour envoyer un fichier une seule fois, depuis ton ordinateur.</p>
+<h1>Envoyer un fichier</h1>
+<p class="muted">Une seule fois, depuis ton ordinateur. Pour un envoi qui se répète, <a href="/dashboard/flows/new">programme-le</a>.</p>
 
 <form id="send-form" class="panel">
   <label id="dropzone" class="dropzone" for="file">
@@ -19,11 +19,11 @@
       <input type="radio" name="connection_id" value="{{ connection.id }}" {% if loop.first %}checked{% endif %}>
       <span>
         <strong>{{ connection.name }}</strong>
-        <span class="muted">{% if connection.type.value == "sftp" %}Serveur SFTP{% else %}Azure Blob Storage{% endif %}{% if connection.is_demo %}, prêt à l'emploi{% endif %}</span>
+        {% if connection.is_demo %}<span class="muted">Lieu d'exemple</span>{% endif %}
       </span>
     </label>
     {% else %}
-    <p class="muted">Tu n'as pas encore d'emplacement. <a href="/dashboard/locations">En ajouter un</a></p>
+    <p class="muted">Tu n'as pas encore de lieu. <a href="/dashboard/locations">En ajouter un</a></p>
     {% endfor %}
   </fieldset>
 
@@ -32,7 +32,7 @@
 </form>
 
 <section aria-labelledby="transfers-title">
-  <h2 id="transfers-title">Mes envois rapides</h2>
+  <h2 id="transfers-title">Déjà envoyés</h2>
   <div id="transfers" aria-live="polite"></div>
   <div class="pagination" id="pagination" hidden>
     <button type="button" class="btn btn-quiet" id="previous">Précédents</button>
@@ -41,6 +41,6 @@
   </div>
 </section>
 
-<script src="/static/transfers.js?v=3" defer></script>
-<script src="/static/send.js?v=1" defer></script>
+<script src="/static/transfers.js?v=4" defer></script>
+<script src="/static/send.js?v=2" defer></script>
 {% endblock %}

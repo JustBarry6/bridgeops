@@ -34,14 +34,14 @@ class FlowInput:
 def get_owned_flow(db: Session, flow_id: uuid.UUID, user: User) -> Flow:
     flow = db.query(Flow).filter(Flow.id == flow_id, Flow.owner_id == user.id).first()
     if flow is None:
-        raise HTTPException(404, "Ce flux n'existe plus.")
+        raise HTTPException(404, "Cet envoi n'existe plus.")
     return flow
 
 
 def _owned_location(db: Session, connection_id: uuid.UUID, user: User) -> Connection:
     connection = get_owned_connection(db, connection_id, user.id)
     if connection is None:
-        raise HTTPException(404, "Cet emplacement n'existe plus.")
+        raise HTTPException(404, "Ce lieu n'existe plus.")
     return connection
 
 
@@ -64,7 +64,7 @@ def save_flow(db: Session, user: User, data: FlowInput, flow: Flow | None = None
         raise HTTPException(422, "Indique l'heure de départ.")
     if data.trigger == FlowTrigger.AFTER:
         if data.after_flow_id is None:
-            raise HTTPException(422, "Choisis le flux à attendre.")
+            raise HTTPException(422, "Choisis l'envoi à attendre.")
         previous = get_owned_flow(db, data.after_flow_id, user)
         if flow is not None:
             _refuse_loop(db, flow, previous)
@@ -96,14 +96,14 @@ def save_flow(db: Session, user: User, data: FlowInput, flow: Flow | None = None
 def _refuse_loop(db: Session, flow: Flow, previous: Flow | None) -> None:
     while previous is not None:
         if previous.id == flow.id:
-            raise HTTPException(422, "Ces flux s'attendraient l'un l'autre sans jamais partir.")
+            raise HTTPException(422, "Ces envois s'attendraient l'un l'autre sans jamais partir.")
         previous = db.get(Flow, previous.after_flow_id) if previous.after_flow_id else None
 
 
 def delete_flow(db: Session, flow: Flow) -> None:
     child = db.query(Flow).filter(Flow.after_flow_id == flow.id).first()
     if child:
-        raise HTTPException(409, f"« {child.name} » démarre après ce flux. Modifie-le d'abord.")
+        raise HTTPException(409, f"« {child.name} » part après cet envoi. Modifie-le d'abord.")
     db.delete(flow)
     db.commit()
 

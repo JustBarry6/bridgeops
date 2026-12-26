@@ -133,6 +133,7 @@ def execute_transfer(self, transfer_id: str):
             stage = Stage.SOURCE
             server_name = source.name if source else "BridgeOps"
             files = _collect_files(transfer, open_location(source) if source else None, tmpdir)
+            transfer.file_names = [name for _, name in files]
             transfer.file_size = sum(Path(local_path).stat().st_size for local_path, _ in files)
 
             stage = Stage.DESTINATION

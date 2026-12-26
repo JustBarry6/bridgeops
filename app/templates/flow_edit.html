@@ -2,19 +2,23 @@
 {% set trigger = flow.trigger.value if flow else "time" %}
 {% macro time_value(value) %}{{ value.strftime("%H:%M") if value else "" }}{% endmacro %}
 {% macro connection_options(selected) %}{% for connection in connections %}<option value="{{ connection.id }}" {% if connection.id == selected %}selected{% endif %}>{{ connection.name }}</option>{% endfor %}{% endmacro %}
-{% block title %}{{ flow.name if flow else "Créer un flux" }} — BridgeOps{% endblock %}
+{% block title %}{{ flow.name if flow else "Programmer un envoi" }} — BridgeOps{% endblock %}
 {% block main %}
-<p><a href="/dashboard/flows">Retour aux flux</a></p>
-<h1>{{ flow.name if flow else "Créer un flux" }}</h1>
+<p><a href="/dashboard/flows">Retour aux envois programmés</a></p>
+<h1>{{ flow.name if flow else "Programmer un envoi" }}</h1>
+{% if flow %}
+<form data-ajax data-next="/dashboard" action="/dashboard/flows/{{ flow.id }}/run" class="page-actions"><button class="btn btn-quiet">Envoyer maintenant</button></form>
+<p id="page-error" class="error-message" role="alert" hidden></p>
+{% endif %}
 
 <form data-ajax data-next="{{ '/dashboard/flows' if flow else '/dashboard' }}" action="/dashboard/flows{% if flow %}/{{ flow.id }}{% endif %}" class="panel">
   <fieldset class="guide-step">
     <legend>1. Quels fichiers, et vers où ?</legend>
     <div class="fields">
       <div class="field"><label for="source">Prendre sur</label><select id="source" name="source_connection_id" required>{{ connection_options(flow.source_connection_id if flow) }}</select></div>
-      <div class="field"><label for="source_folder">Dossier de départ</label><input id="source_folder" name="source_folder" value="{{ flow.source_folder if flow else '' }}" placeholder="Celui de l'emplacement"></div>
+      <div class="field"><label for="source_folder">Dossier de départ</label><input id="source_folder" name="source_folder" value="{{ flow.source_folder if flow else '' }}" placeholder="Dossier habituel du lieu"></div>
       <div class="field"><label for="destination">Déposer sur</label><select id="destination" name="destination_connection_id" required>{{ connection_options(flow.destination_connection_id if flow else (connections[1].id if connections|length > 1)) }}</select></div>
-      <div class="field"><label for="destination_folder">Dossier d'arrivée</label><input id="destination_folder" name="destination_folder" value="{{ flow.destination_folder if flow else '' }}" placeholder="Celui de l'emplacement"></div>
+      <div class="field"><label for="destination_folder">Dossier d'arrivée</label><input id="destination_folder" name="destination_folder" value="{{ flow.destination_folder if flow else '' }}" placeholder="Dossier habituel du lieu"></div>
       <div class="field field-full">
         <label for="file_pattern">Fichiers</label><input id="file_pattern" name="file_pattern" value="{{ flow.file_pattern if flow else '' }}" placeholder="ventes-*.csv" aria-describedby="pattern-hint">
         <span class="field-hint" id="pattern-hint">L'étoile remplace n'importe quel texte. Vide, tous les fichiers du dossier partent.</span>
@@ -26,8 +30,8 @@
     <legend>2. Quand ?</legend>
     <div class="choices">
       <label class="choice"><input type="radio" name="trigger" value="time" {% if trigger == "time" %}checked{% endif %}><span><strong>À heure fixe</strong><span class="muted">Chaque jour, à la même heure.</span></span></label>
-      {% if other_flows %}<label class="choice"><input type="radio" name="trigger" value="after" {% if trigger == "after" %}checked{% endif %}><span><strong>Après un autre flux</strong><span class="muted">Dès que ses fichiers sont arrivés.</span></span></label>{% endif %}
-      <label class="choice"><input type="radio" name="trigger" value="manual" {% if trigger == "manual" %}checked{% endif %}><span><strong>À la main</strong><span class="muted">Quand tu cliques sur «&nbsp;Lancer&nbsp;maintenant&nbsp;».</span></span></label>
+      {% if other_flows %}<label class="choice"><input type="radio" name="trigger" value="after" {% if trigger == "after" %}checked{% endif %}><span><strong>Après un autre envoi</strong><span class="muted">Dès que ses fichiers sont arrivés.</span></span></label>{% endif %}
+      <label class="choice"><input type="radio" name="trigger" value="manual" {% if trigger == "manual" %}checked{% endif %}><span><strong>À la main</strong><span class="muted">Quand tu cliques sur «&nbsp;Envoyer&nbsp;maintenant&nbsp;».</span></span></label>
     </div>
     <fieldset class="fields" data-trigger="time">
       <div class="field"><label for="time_of_day">Heure de départ</label><input type="time" id="time_of_day" name="time_of_day" value="{{ time_value(flow.time_of_day if flow) or '08:00' }}" required></div>
@@ -35,7 +39,7 @@
     </fieldset>
     {% if other_flows %}
     <fieldset class="fields" data-trigger="after">
-      <div class="field field-full"><label for="after_flow_id">Flux à attendre</label><select id="after_flow_id" name="after_flow_id" required>{% for other in other_flows %}<option value="{{ other.id }}" {% if flow and other.id == flow.after_flow_id %}selected{% endif %}>{{ other.name }}</option>{% endfor %}</select></div>
+      <div class="field field-full"><label for="after_flow_id">Envoi à attendre</label><select id="after_flow_id" name="after_flow_id" required>{% for other in other_flows %}<option value="{{ other.id }}" {% if flow and other.id == flow.after_flow_id %}selected{% endif %}>{{ other.name }}</option>{% endfor %}</select></div>
     </fieldset>
     {% endif %}
   </fieldset>
@@ -44,20 +48,20 @@
     <legend>3. Et si ça se passe mal ?</legend>
     <div class="field">
       <label for="deadline">Doit être arrivé avant (facultatif)</label><input type="time" id="deadline" name="deadline" value="{{ time_value(flow.deadline if flow) }}" aria-describedby="deadline-hint">
-      <span class="field-hint" id="deadline-hint">Jusqu'à cette heure, BridgeOps attend un fichier absent. Ensuite, il te prévient. Sans heure limite, un fichier absent est un échec immédiat. Lancé à la main, un flux attend toujours 15 minutes.</span>
+      <span class="field-hint" id="deadline-hint">Jusqu'à cette heure, BridgeOps attend un fichier absent. Ensuite, il te prévient. Sans heure limite, un fichier absent est un échec immédiat. Lancé à la main, un envoi attend toujours 15 minutes.</span>
     </div>
   </fieldset>
 
-  <div class="field"><label for="name">Nom du flux</label><input id="name" name="name" value="{{ flow.name if flow else '' }}" placeholder="Ventes du jour" required></div>
+  <div class="field"><label for="name">Nom de cet envoi</label><input id="name" name="name" value="{{ flow.name if flow else '' }}" placeholder="Ventes du jour" required></div>
   <input type="hidden" name="timezone" value="{{ flow.timezone if flow else '' }}">
   <p class="error-message form-error" role="alert" data-error hidden></p>
-  <div class="actions"><button type="submit" class="btn">{{ "Enregistrer" if flow else "Créer le flux" }}</button></div>
+  <div class="actions"><button type="submit" class="btn">{{ "Enregistrer" if flow else "Programmer" }}</button></div>
 </form>
 
 {% if flow %}
-<h2>Derniers passages</h2>
+<h2>Historique</h2>
 <div id="history" data-flow="{{ flow.id }}"></div>
-<script src="/static/transfers.js?v=3" defer></script>
+<script src="/static/transfers.js?v=4" defer></script>
 {% endif %}
-<script src="/static/flow_edit.js?v=1" defer></script>
+<script src="/static/flow_edit.js?v=2" defer></script>
 {% endblock %}

@@ -31,29 +31,38 @@ function transferSteps(transfer) {
   const completed = status === 'completed';
   const sent = completed || Boolean(transfer.sent_at);
   const pending = { failed: 'failed', running: 'current', queued: 'current', waiting: 'current' }[status] || 'todo';
-  if (status === 'waiting') return [['Attend le fichier', 'current'], ['Envoyé', 'todo'], ['Vérifié', 'todo']];
+  // Un envoi programmé doit d'abord trouver son fichier.
+  const found = transfer.is_upload || completed || transfer.file_size !== null;
+  const failed = status === 'failed';
+  if (!found) return [[failed ? 'Fichier non récupéré' : 'Recherche du fichier', pending], ['Envoyé', 'todo'], ['Vérifié', 'todo']];
   return [
-    ['Reçu', 'done'],
-    ['Envoyé', sent ? 'done' : pending],
+    [transfer.is_upload ? 'Reçu' : 'Fichier trouvé', 'done'],
+    [failed && !sent ? 'Non envoyé' : 'Envoyé', sent ? 'done' : pending],
     completed && !transfer.verified_at
       ? ['Non vérifié', 'todo']
-      : ['Vérifié', completed ? 'done' : sent ? pending : 'todo'],
+      : [failed && sent ? 'Non vérifié' : 'Vérifié', completed ? 'done' : sent ? pending : 'todo'],
   ];
 }
 
+// Les vrais noms une fois les fichiers trouvés, sinon ce qui est cherché.
+function fileLabel({ file_names: names, file_pattern: pattern }) {
+  if (names?.length) return names.length > 3 ? `${names.length} fichiers` : names.join(', ');
+  return !pattern || pattern === '*' ? 'Tous les fichiers du dossier' : pattern;
+}
+
 function missingFile({ file_pattern: pattern, source }) {
-  const what = !pattern || pattern === '*' ? "Aucun fichier n'est" : `« ${pattern} » n'est pas`;
-  return `${what} encore sur « ${source} ».`;
+  const what = !pattern || pattern === '*' ? 'Aucun fichier' : `Pas de fichier « ${pattern} »`;
+  return `${what} dans « ${source} » pour l'instant.`;
 }
 
 function statusSentence(transfer) {
   const { status, recipient } = transfer;
   if (status === 'completed') {
     return transfer.verified_at
-      ? `Bien arrivé sur « ${recipient} » : le contenu relu est identique à l'original.`
-      : `Envoyé à « ${recipient} », sans contrôle à l'arrivée.`;
+      ? `Bien arrivé dans « ${recipient} ». BridgeOps l'a relu : il est identique à l'original.`
+      : `Envoyé vers « ${recipient} », mais ce lieu ne permet pas de vérifier l'arrivée.`;
   }
-  if (status === 'waiting') return `${missingFile(transfer)} BridgeOps attend jusqu'à ${formatTime(transfer.deadline_at)}.`;
+  if (status === 'waiting') return `${missingFile(transfer)} BridgeOps le cherche jusqu'à ${formatTime(transfer.deadline_at)}.`;
   if (status === 'cancelled') return 'Annulé.';
   if (status === 'failed') return transfer.error_message || "L'envoi a échoué.";
   if (transfer.next_attempt_at) {
@@ -79,12 +88,30 @@ function actionButton(label, url, onDone) {
   return button;
 }
 
-function transferCard(transfer, onChange) {
+function transferFacts(transfer) {
+  const list = element('dl', 'facts');
+  const add = (label, value) => list.append(element('dt', '', label), element('dd', '', value));
+  add('Fichier', transfer.is_upload ? transfer.name : fileLabel(transfer));
+  if (transfer.file_size !== null) add('Taille', formatSize(transfer.file_size));
+  add('De', transfer.is_upload ? 'Ton ordinateur' : transfer.source);
+  add('Vers', transfer.recipient);
+  add('Lancé', formatDate(transfer.created_at));
+  if (transfer.status === 'completed') add('Arrivé', formatDate(transfer.finished_at));
+  return list;
+}
+
+function detailLink(url) {
+  const link = element('a', 'btn btn-quiet', 'Voir le détail');
+  link.href = url;
+  return link;
+}
+
+// `detailed` : la page d'un seul envoi, qui a déjà son titre.
+function transferCard(transfer, onChange, detailed = false) {
   const card = element('article', `transfer transfer-${transfer.status}`);
   const header = element('div', 'transfer-header');
-  const title = element('a', 'transfer-name', transfer.name);
-  title.href = `/dashboard/transfers/${transfer.id}`;
-  const facts = [transfer.recipient, formatDate(transfer.created_at)];
+  const title = element('strong', 'transfer-name', transfer.name);
+  const facts = [`Vers « ${transfer.recipient} »`, formatDate(transfer.created_at)];
   if (transfer.file_size !== null) facts.push(formatSize(transfer.file_size));
   header.append(title, element('span', 'muted', facts.join(', ')));
 
@@ -104,6 +131,11 @@ function transferCard(transfer, onChange) {
   if (transfer.status === 'waiting') {
     footer.append(actionButton("Ne plus attendre", `/dashboard/api/transfers/${transfer.id}/cancel`, onChange));
   }
-  card.append(header, steps, footer);
+  if (detailed) {
+    card.append(steps, footer, transferFacts(transfer));
+  } else {
+    footer.append(detailLink(`/dashboard/transfers/${transfer.id}`));
+    card.append(header, steps, footer);
+  }
   return card;
 }

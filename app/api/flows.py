@@ -181,8 +181,9 @@ def today(
             "destination": names[flow.destination_connection_id],
             "next_run_at": iso(flow.next_run_at) if flow.is_active else None,
             "run": serialize_transfer(row.run, names) if row.run else None,
-            # Le fichier attendu peut être déposé depuis « Envoi rapide ».
-            "accepts_quick_send": source.is_demo and flow.source_folder == default_folder(source),
+            "source_id": str(source.id),
+            # La page peut déposer un fichier d'exemple à la place d'un vrai.
+            "accepts_example": source.is_demo and flow.source_folder == default_folder(source),
         }
 
     return {
