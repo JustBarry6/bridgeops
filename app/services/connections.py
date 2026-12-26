@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.connectors.location import build_location
+from app.connectors.sftp import key_fingerprint
 from app.core.config import settings
 from app.core.crypto import encrypt
 from app.models.connection import Connection, ConnectionType
@@ -94,14 +95,26 @@ class ConnectionTest:
 
 
 def try_connection(
-    name: str, type_: ConnectionType, credentials: dict[str, str], folder: str | None
+    name: str,
+    type_: ConnectionType,
+    credentials: dict[str, str],
+    folder: str | None,
+    host_key: str | None = None,
 ) -> ConnectionTest:
     """Essaie comme le ferait un envoi : dépose un petit fichier, puis l'efface."""
+    new_keys: list[str] = []
     filename = f"bridgeops-test-{uuid.uuid4().hex}.txt"
     try:
         if not folder and type_ == ConnectionType.AZURE_BLOB:
             folder = DEFAULT_AZURE_CONTAINER
-        cleaned = build_location(type_, credentials).probe(folder or "", filename)
+        location = build_location(
+            type_,
+            credentials,
+            host_key=host_key,
+            remember_key=new_keys.append,
+            allow_private=settings.allow_private_hosts,
+        )
+        cleaned = location.probe(folder or "", filename)
     except Exception as exc:
         logger.exception("Connection test failed")
         return ConnectionTest(False, explain(exc, Stage.DESTINATION, name).message)
@@ -110,4 +123,7 @@ def try_connection(
         return ConnectionTest(
             True, f"La connexion marche, mais le fichier de test {filename} n'a pas pu être effacé."
         )
-    return ConnectionTest(True, "La connexion marche : un fichier de test a été déposé, puis effacé.")
+    message = "La connexion marche : un fichier de test a été déposé, puis effacé."
+    if new_keys:
+        message += f" Empreinte du serveur, à comparer si on te l'a donnée : {key_fingerprint(new_keys[0])}"
+    return ConnectionTest(True, message)

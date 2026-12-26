@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.web import action_user, list_connections, page_user, templates
+from app.connectors.sftp import key_fingerprint
 from app.core.crypto import decrypt, encrypt
 from app.core.database import get_db
 from app.models.connection import Connection, ConnectionType
@@ -24,6 +25,14 @@ SECRET_FIELDS = {"password", "private_key", "connection_string"}
 
 def _read_credentials(connection: Connection) -> dict[str, str]:
     return json.loads(decrypt(connection.encrypted_credentials))
+
+
+def _get_editable(db: Session, connection_id: uuid.UUID, user: User) -> Connection:
+    connection = _get_owned(db, connection_id, user)
+    if connection.is_demo:
+        # Son dossier isole ce compte des autres sur le serveur partagé.
+        raise HTTPException(403, "Un lieu d'exemple ne se modifie pas.")
+    return connection
 
 
 def _get_owned(db: Session, connection_id: uuid.UUID, user: User) -> Connection:
@@ -45,7 +54,9 @@ class LocationForm:
         sftp_pass: str = Form(""),
         azure_conn_string: str = Form(""),
         default_path: str = Form(""),
+        accept_new_key: bool = Form(False),
     ):
+        self.accept_new_key = accept_new_key
         self.name = name.strip()
         self.default_path = default_path.strip() or None
         self._sftp = {
@@ -67,6 +78,13 @@ class LocationForm:
         return credentials
 
 
+    def known_host_key(self, existing: Connection, credentials: dict[str, str]) -> str | None:
+        """La clé enregistrée ne vaut que pour l'adresse où elle a été vue."""
+        before = _read_credentials(existing)
+        same_server = all(before.get(field) == credentials.get(field) for field in ("host", "port"))
+        return existing.host_key if same_server and not self.accept_new_key else None
+
+
 @router.get("", response_class=HTMLResponse)
 def locations_page(request: Request, db: Session = Depends(get_db), user: User = Depends(page_user)):
     return templates.TemplateResponse(
@@ -80,14 +98,20 @@ def locations_page(request: Request, db: Session = Depends(get_db), user: User =
 def edit_page(
     connection_id: uuid.UUID, request: Request, db: Session = Depends(get_db), user: User = Depends(page_user)
 ):
-    connection = _get_owned(db, connection_id, user)
+    connection = _get_editable(db, connection_id, user)
     # Un secret ne revient jamais au navigateur, même dans un champ masqué. Un
     # champ secret laissé vide signifie « ne pas changer ».
     credentials = {k: v for k, v in _read_credentials(connection).items() if k not in SECRET_FIELDS}
     return templates.TemplateResponse(
         request=request,
         name="location_edit.html",
-        context={"user": user, "page": "locations", "connection": connection, "credentials": credentials},
+        context={
+            "user": user,
+            "page": "locations",
+            "connection": connection,
+            "credentials": credentials,
+            "fingerprint": key_fingerprint(connection.host_key) if connection.host_key else None,
+        },
     )
 
 
@@ -99,12 +123,12 @@ def test(
     db: Session = Depends(get_db),
     user: User = Depends(action_user),
 ):
-    existing = _get_owned(db, connection_id, user) if connection_id else None
+    existing = _get_editable(db, connection_id, user) if connection_id else None
     if existing and existing.type != connection_type:
         raise HTTPException(422, "Le type d'un lieu ne peut pas changer.")
-    result = try_connection(
-        form.name, connection_type, form.credentials(connection_type, existing), form.default_path
-    )
+    credentials = form.credentials(connection_type, existing)
+    host_key = form.known_host_key(existing, credentials) if existing else None
+    result = try_connection(form.name, connection_type, credentials, form.default_path, host_key)
     return {"ok": result.ok, "message": result.message}
 
 
@@ -132,8 +156,10 @@ def update(
     db: Session = Depends(get_db),
     user: User = Depends(action_user),
 ):
-    connection = _get_owned(db, connection_id, user)
-    connection.encrypted_credentials = encrypt(json.dumps(form.credentials(connection.type, connection)))
+    connection = _get_editable(db, connection_id, user)
+    credentials = form.credentials(connection.type, connection)
+    connection.host_key = form.known_host_key(connection, credentials)
+    connection.encrypted_credentials = encrypt(json.dumps(credentials))
     connection.name = form.name
     connection.default_path = form.default_path
     db.commit()

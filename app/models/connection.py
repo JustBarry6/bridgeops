@@ -28,6 +28,8 @@ class Connection(Base):
     encrypted_credentials = Column(Text, nullable=False)
     # Où ranger les fichiers envoyés : dossier SFTP ou conteneur Azure.
     default_path = Column(Text, nullable=True)
+    # Clé publique du serveur SFTP, enregistrée à la première connexion.
+    host_key = Column(Text, nullable=True)
     is_demo = Column(Boolean, nullable=False, default=False, server_default="false")
     created_at = Column(DateTime, default=lambda: datetime.now(UTC))
 

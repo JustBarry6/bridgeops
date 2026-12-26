@@ -18,6 +18,10 @@ def _get_blob_service_client(connection_string: str) -> BlobServiceClient:
     )
 
 
+def endpoint(connection_string: str) -> str:
+    return _get_blob_service_client(connection_string).url
+
+
 def _ensure_container(client: BlobServiceClient, container_name: str) -> ContainerClient:
     container_client = client.get_container_client(container_name)
     if not container_client.exists():

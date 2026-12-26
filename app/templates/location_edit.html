@@ -9,6 +9,13 @@
     {% with prefix="edit" %}
     {% if connection.type.value == "sftp" %}{% include "_sftp_fields.html" %}{% else %}{% include "_azure_fields.html" %}{% endif %}
     {% endwith %}
+    {% if fingerprint %}
+    <div class="field field-full">
+      <span>Identité du serveur, enregistrée à la première connexion</span>
+      <code class="fingerprint">{{ fingerprint }}</code>
+      <label><input type="checkbox" name="accept_new_key" value="true"> Le serveur a été remplacé : accepter sa nouvelle identité</label>
+    </div>
+    {% endif %}
   </div>
   {% with label="Enregistrer" %}{% include "_location_actions.html" %}{% endwith %}
 </form>

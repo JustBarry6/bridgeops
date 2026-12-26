@@ -8,6 +8,8 @@ import paramiko
 from azure.core.exceptions import ClientAuthenticationError, HttpResponseError
 from cryptography.fernet import InvalidToken
 
+from app.connectors.network import AddressNotAllowedError
+from app.connectors.sftp import HostKeyChangedError
 from app.core.paths import PathNotAllowedError
 
 
@@ -40,6 +42,19 @@ def explain(exc: Exception, stage: Stage, server_name: str) -> Explanation:
         return Explanation(f"Le fichier arrivé sur « {server_name} » est différent de l'original.", True)
     if isinstance(exc, PathNotAllowedError):
         return Explanation("Ce fichier est en dehors du dossier autorisé.", False)
+    if isinstance(exc, AddressNotAllowedError):
+        return Explanation(
+            f"L'adresse de « {server_name} » n'est pas autorisée. "
+            "Seuls les serveurs publics et les comptes Azure le sont.",
+            False,
+        )
+    if isinstance(exc, HostKeyChangedError):
+        return Explanation(
+            f"« {server_name} » n'a plus la même identité, rien n'a été envoyé. S'il a vraiment été "
+            "remplacé, accepte sa nouvelle identité dans « Lieux ». Sinon, quelqu'un se fait "
+            "peut-être passer pour lui.",
+            False,
+        )
     if isinstance(exc, InvalidToken):
         return Explanation(
             f"Les identifiants de « {server_name} » ne sont plus lisibles. Enregistre-les à nouveau.", False

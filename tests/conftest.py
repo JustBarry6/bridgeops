@@ -7,6 +7,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
+from app.core.crypto import encrypt
 from app.core.database import Base, engine, get_db
 from app.main import app
 from app.models.connection import Connection
@@ -88,8 +89,21 @@ def guest_user(guest, db_session) -> User:
 @pytest.fixture
 def demo(guest_user, db_session) -> dict[str, Connection]:
     """Les deux emplacements de démo du compte invité, par type."""
-    connections = db_session.query(Connection).filter(Connection.owner_id == guest_user.id)
+    connections = db_session.query(Connection).filter(Connection.owner_id == guest_user.id, Connection.is_demo)
     return {connection.type.value: connection for connection in connections}
+
+
+@pytest.fixture
+def places(guest_user, db_session) -> dict[str, Connection]:
+    """Deux lieux ordinaires, ajoutés par l'utilisateur."""
+    places = {}
+    for type_ in ("sftp", "azure_blob"):
+        places[type_] = Connection(
+            name=f"Lieu {type_}", type=type_, encrypted_credentials=encrypt("{}"), owner_id=guest_user.id
+        )
+    db_session.add_all(places.values())
+    db_session.commit()
+    return places
 
 
 @pytest.fixture

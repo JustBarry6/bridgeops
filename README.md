@@ -68,18 +68,21 @@ flowchart LR
 | Un fichier peut arriver abîmé. | Son empreinte SHA-256 est recalculée à l'arrivée. Si le serveur interdit la relecture, l'envoi est affiché comme non vérifié. |
 | « 8 h » change avec l'heure d'été. | L'heure est gardée avec son fuseau, et chaque date de départ est recalculée. |
 | Deux envois pourraient s'attendre l'un l'autre. | La boucle est refusée à l'enregistrement. |
+| Un compte pourrait lire les fichiers d'un autre. | Chaque requête filtre sur le propriétaire. Un test parcourt toutes les routes avec un second compte. |
+| Un utilisateur pourrait viser le réseau interne. | Seules les adresses publiques sont acceptées. L'adresse vérifiée est celle qui sert à se connecter. |
+| Un serveur pourrait se faire passer pour un autre. | Sa clé est enregistrée à la première connexion, puis exigée avant d'envoyer le mot de passe. |
 | Les mots de passe des serveurs sont sensibles. | Ils sont chiffrés en base et ne sont jamais renvoyés au navigateur. |
 
 ## Limites connues
 
-- L'identité d'un serveur SFTP n'est pas encore vérifiée à la connexion.
-- Un utilisateur peut viser n'importe quelle adresse, y compris sur le réseau interne : à restreindre avant une mise en ligne publique.
+- La première connexion à un serveur SFTP est crue sur parole. L'empreinte s'affiche au test, pour la comparer si on l'a reçue.
+- Rien ne limite le nombre de comptes, d'envois ou l'espace utilisé : à ajouter avant une mise en ligne publique.
 - L'alerte de retard ne concerne que les envois déjà partis. Un envoi bloqué est cité dans l'alerte de celui qui le bloque.
 - Les colonnes ajoutées à la base le sont au démarrage, sans outil de migration.
 
 ## Réglages et tests
 
-Les réglages facultatifs sont décrits dans `.env.example`. Les secrets sont générés dans `data/` au premier démarrage : si tu perds ce dossier, il faudra enregistrer à nouveau tes lieux.
+Les réglages facultatifs sont décrits dans `.env.example`. Pour ajouter un serveur de ton réseau local, il faut `ALLOW_PRIVATE_HOSTS=true`. Les secrets sont générés dans `data/` au premier démarrage : si tu perds ce dossier, il faudra enregistrer à nouveau tes lieux.
 
 La documentation de l'API est sur `http://localhost:8000/docs`.
 

@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     demo_sftp_password: str = "testpass"
     demo_azure_connection_string: str = ""
 
+    # Autorise les lieux sur un réseau privé et les adresses Azure non officielles.
+    # À laisser désactivé si BridgeOps est ouvert à d'autres personnes.
+    allow_private_hosts: bool = False
+
     # Alertes par e-mail. Sans smtp_host, elles sont désactivées.
     smtp_host: str = ""
     smtp_port: int = 1025

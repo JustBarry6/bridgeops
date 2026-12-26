@@ -9,7 +9,7 @@ from app.core.config import settings
 
 @pytest.fixture
 def azure() -> AzureLocation:
-    return AzureLocation({"connection_string": settings.demo_azure_connection_string})
+    return AzureLocation(settings.demo_azure_connection_string)
 
 
 @pytest.mark.parametrize("subfolder", ["", "/2026/12"])

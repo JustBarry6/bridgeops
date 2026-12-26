@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from app.connectors.location import SftpLocation
+from app.connectors.sftp import SftpServer
 from app.core.config import settings
 from app.core.crypto import decrypt
 from app.models.connection import Connection
@@ -23,10 +23,10 @@ def probed(monkeypatch) -> list[dict]:
     servers = []
 
     def probe(self, folder, name):
-        servers.append(self._server | {"folder": folder})
+        servers.append(vars(self) | {"folder": folder})
         return True
 
-    monkeypatch.setattr(SftpLocation, "probe", probe)
+    monkeypatch.setattr(SftpServer, "probe", probe)
     return servers
 
 
@@ -41,7 +41,8 @@ def test_testing_a_location_does_not_save_it(guest, db_session, probed):
     assert db_session.query(Connection).filter(Connection.name == "Compta").count() == 0
 
 
-def test_azure_connection_is_really_tried(guest):
+def test_azure_connection_is_really_tried(guest, monkeypatch):
+    monkeypatch.setattr(settings, "allow_private_hosts", True)
     form = {
         "type": "azure_blob",
         "name": "Cloud",
@@ -78,3 +79,31 @@ def test_someone_else_location_is_not_reachable(guest, db_session, probed):
     assert guest.post("/dashboard/locations/test", data=form).status_code == 404
     assert guest.get(f"/dashboard/locations/{location_id}").status_code == 404
     assert probed == []
+
+
+def test_private_addresses_are_refused(guest):
+    message = "L'adresse de « Compta » n'est pas autorisée. Seuls les serveurs publics et les comptes Azure le sont."
+    azure = {"type": "azure_blob", "name": "Compta", "azure_conn_string": settings.demo_azure_connection_string}
+    for form in (FORM | {"sftp_host": "127.0.0.1"}, FORM | {"sftp_host": "localhost"}, azure):
+        assert guest.post("/dashboard/locations/test", data=form).json() == {"ok": False, "message": message}
+
+
+def test_saved_identity_is_expected_until_the_server_changes(guest, db_session, probed):
+    guest.post("/dashboard/locations", data=FORM)
+    location = saved(db_session)
+    location.host_key = "ssh-ed25519 AAAA"
+    db_session.commit()
+    same = FORM | {"sftp_pass": "", "connection_id": str(location.id)}
+
+    for changes in ({}, {"accept_new_key": "true"}, {"sftp_host": "nouveau.example.com"}):
+        guest.post("/dashboard/locations/test", data=same | changes)
+    assert [server["host_key"] for server in probed] == ["ssh-ed25519 AAAA", None, None]
+
+    guest.post(f"/dashboard/locations/{location.id}", data=same)
+    db_session.refresh(location)
+    assert location.host_key == "ssh-ed25519 AAAA"
+    assert "SHA256:" in guest.get(f"/dashboard/locations/{location.id}").text
+
+    guest.post(f"/dashboard/locations/{location.id}", data=same | {"accept_new_key": "true"})
+    db_session.refresh(location)
+    assert location.host_key is None

@@ -35,14 +35,14 @@ def test_next_occurrence_keeps_local_time(after, days, expected):
 
 
 @pytest.fixture
-def create(guest, demo, db_session, dispatched):
+def create(guest, places, db_session, dispatched):
     def create(name: str, expect: int = 204, flow_id=None, **changes) -> Flow:
         form = {
             "name": name,
-            "source_connection_id": demo["sftp"].id,
+            "source_connection_id": places["sftp"].id,
             "source_folder": "depart",
             "file_pattern": "*.csv",
-            "destination_connection_id": demo["azure_blob"].id,
+            "destination_connection_id": places["azure_blob"].id,
             "destination_folder": name.lower(),
             "trigger": "time",
             "time_of_day": "08:00",
@@ -197,7 +197,7 @@ def test_retry_leaves_time_to_send_the_missing_file(create, guest, db_session, s
     flow = create("A")
     make_due(db_session, flow, timedelta(seconds=1))
     run = run_worker(runs(db_session, flow)[0].id)
-    assert run.error_message == "Pas de fichier « *.csv » dans « Boutique »."
+    assert run.error_message == "Pas de fichier « *.csv » dans « Lieu sftp »."
 
     guest.post(f"/dashboard/api/transfers/{run.id}/retry")
     assert run_worker(run.id).status == TransferStatus.WAITING
@@ -224,8 +224,8 @@ def test_invalid_flow_is_rejected(create, changes):
     assert create("A", expect=422, **changes) is None
 
 
-def test_source_and_destination_must_differ(create, demo):
-    create("A", expect=422, destination_connection_id=demo["sftp"].id, destination_folder="depart/")
+def test_source_and_destination_must_differ(create, places):
+    create("A", expect=422, destination_connection_id=places["sftp"].id, destination_folder="depart/")
 
 
 def test_flow_belongs_to_its_owner(create, guest):

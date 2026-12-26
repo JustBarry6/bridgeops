@@ -15,6 +15,7 @@ ADDED_COLUMNS = {
     "users": {"demo_recipients_added": "BOOLEAN NOT NULL DEFAULT FALSE"},
     "connections": {
         "default_path": "TEXT",
+        "host_key": "TEXT",
         "is_demo": "BOOLEAN NOT NULL DEFAULT FALSE",
     },
     "transfers": {

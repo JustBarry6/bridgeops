@@ -5,6 +5,7 @@ from datetime import UTC, datetime, time
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.connectors.location import is_inside
 from app.models.connection import Connection
 from app.models.flow import Flow, FlowDays, FlowTrigger
 from app.models.transfer import Transfer, TransferStatus
@@ -52,6 +53,10 @@ def save_flow(db: Session, user: User, data: FlowInput, flow: Flow | None = None
     destination_folder = data.destination_folder or default_folder(destination)
     if source.id == destination.id and source_folder.strip("/") == destination_folder.strip("/"):
         raise HTTPException(422, "Le départ et l'arrivée sont le même dossier.")
+
+    for location, folder in ((source, source_folder), (destination, destination_folder)):
+        if location.is_demo and not is_inside(location.default_path, folder):
+            raise HTTPException(422, f"« {location.name} » est un lieu d'exemple : laisse son dossier vide.")
 
     try:
         now = datetime.now(UTC)
