@@ -18,7 +18,7 @@
   <p class="muted">De {% if transfer.is_upload %}ton ordinateur{% else %}{{ transfer.source }}/{{ transfer.file_pattern }}{% endif %} vers {{ transfer.destination }}</p>
   <pre>{{ transfer.log }}</pre>
 </details>
-<script src="/static/transfers.js?v=4" defer></script>
+<script src="/static/transfers.js?v=5" defer></script>
 <script type="module">
   const holder = document.querySelector('#transfer');
   let previousStatus = {{ item.status | tojson }};
