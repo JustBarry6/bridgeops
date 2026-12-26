@@ -4,7 +4,12 @@
 
 **Des fichiers qui partent à l'heure, dans le bon ordre, et quelqu'un de prévenu quand l'un d'eux n'arrive pas.**
 
-![La journée dans BridgeOps : un envoi a échoué, les deux suivants l'attendent](docs/aujourdhui.png)
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=0Z09mSxOwFk"><img src="docs/video-demo.png" width="800" alt="Voir la démonstration de BridgeOps en vidéo"></a>
+</p>
+<p align="center">
+  <b><a href="https://www.youtube.com/watch?v=0Z09mSxOwFk">▶ Voir la démonstration en vidéo</a></b>
+</p>
 
 ## Pourquoi
 
@@ -24,6 +29,8 @@ Prenons une boutique. Chaque matin, les ventes de la veille doivent arriver avan
 - **Bloquer.** Si les ventes n'arrivent pas, le stock et le rapport ne partent pas avec des données incomplètes.
 - **Prévenir.** Un e-mail dit ce qui a échoué, pourquoi, et ce qui attend à cause de lui.
 - **Reprendre.** Un clic sur « Réessayer » relance l'envoi, puis toute la suite.
+
+![La journée dans BridgeOps : un envoi a échoué, les deux suivants l'attendent](docs/aujourdhui.png)
 
 Les fichiers voyagent entre des « lieux », par exemple la boutique et le siège. Un lieu est un serveur SFTP ou un stockage Azure Blob Storage.
 
