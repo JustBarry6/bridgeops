@@ -26,14 +26,18 @@ def is_public(address: str) -> bool:
     return ip.is_global and not ip.is_multicast
 
 
-def connect(host: str, port: int, timeout: float, allow_private: bool) -> socket.socket:
-    """Ouvre une connexion. L'adresse vérifiée est celle qui est utilisée : le nom
-    n'est pas résolu une deuxième fois, il pourrait alors répondre autre chose."""
+def resolve(host: str, port: int, allow_private: bool) -> list[str]:
     found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     addresses = list(dict.fromkeys(sockaddr[0] for *_, sockaddr in found))
     if not allow_private and not all(is_public(address) for address in addresses):
         raise AddressNotAllowedError(f"{host} resolves to a non-public address")
+    return addresses
 
+
+def connect(host: str, port: int, timeout: float, allow_private: bool) -> socket.socket:
+    """Ouvre une connexion. L'adresse vérifiée est celle qui est utilisée : le nom
+    n'est pas résolu une deuxième fois, il pourrait alors répondre autre chose."""
+    addresses = resolve(host, port, allow_private)
     last_error: OSError | None = None
     for address in addresses:
         try:

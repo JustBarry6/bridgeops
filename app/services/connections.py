@@ -1,12 +1,15 @@
 import json
 import logging
+import socket
 import uuid
 from dataclasses import dataclass
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.connectors import azure_blob
 from app.connectors.location import build_location
+from app.connectors.network import AddressNotAllowedError, check_azure_endpoint, resolve
 from app.connectors.sftp import key_fingerprint
 from app.core.config import settings
 from app.core.crypto import encrypt
@@ -44,6 +47,22 @@ def validate_credentials(type_: ConnectionType, credentials: dict) -> None:
         credentials.get("password") or credentials.get("private_key")
     ):
         raise HTTPException(422, "SFTP requires either 'password' or 'private_key'")
+
+
+def check_address(name: str, type_: ConnectionType, credentials: dict[str, str]) -> None:
+    """Refuse une adresse interdite dès l'enregistrement. Elle est vérifiée à nouveau
+    à chaque connexion, car un nom peut changer d'adresse."""
+    if settings.allow_private_hosts:
+        return
+    try:
+        if type_ == ConnectionType.AZURE_BLOB:
+            check_azure_endpoint(azure_blob.endpoint(credentials["connection_string"]))
+        else:
+            resolve(credentials["host"], int(credentials["port"]), allow_private=False)
+    except socket.gaierror:
+        pass  # Un serveur éteint ou pas encore en ligne peut être enregistré.
+    except (AddressNotAllowedError, ValueError) as exc:
+        raise HTTPException(422, explain(exc, Stage.DESTINATION, name).message) from exc
 
 
 def add_demo_locations(db: Session, user: User) -> None:
