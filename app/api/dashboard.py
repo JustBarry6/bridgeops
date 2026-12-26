@@ -38,6 +38,7 @@ from app.services.connections import (
     get_owned_connection,
     validate_credentials,
 )
+from app.services.probe import probe_connection
 from app.services.transfers import (
     create_transfer_for_user,
     retry_transfer,
@@ -392,42 +393,82 @@ def dashboard_cancel_transfer(transfer_id: uuid.UUID, request: Request, db: Sess
     return RedirectResponse(url="/dashboard", status_code=303)
 
 
+class RecipientForm:
+    """Champs communs à l'ajout, à la modification et au test d'un destinataire."""
+
+    def __init__(
+        self,
+        name: str = Form(..., min_length=1),
+        sftp_host: str = Form(""),
+        sftp_port: str = Form(""),
+        sftp_user: str = Form(""),
+        sftp_pass: str = Form(""),
+        azure_conn_string: str = Form(""),
+        default_path: str = Form(""),
+    ):
+        self.name = name.strip()
+        self.default_path = default_path.strip() or None
+        self._sftp = {
+            "host": sftp_host.strip(),
+            "port": sftp_port.strip(),
+            "username": sftp_user.strip(),
+            "password": sftp_pass,
+        }
+        self._azure = {"connection_string": azure_conn_string.strip()}
+
+    def credentials(self, type_: ConnectionType, existing: Connection | None = None) -> dict[str, str]:
+        """Un champ laissé vide garde la valeur déjà enregistrée."""
+        fields = self._sftp if type_ == ConnectionType.SFTP else self._azure
+        entered = {key: value for key, value in fields.items() if value}
+        credentials = (_decrypt_credentials(existing) if existing else {}) | entered
+        if "password" in entered:
+            credentials.pop("private_key", None)
+        validate_credentials(type_, credentials)
+        return credentials
+
+
+@router.post("/api/connections/test")
+def dashboard_test_connection(
+    request: Request,
+    form: RecipientForm = Depends(),
+    connection_type: ConnectionType = Form(..., alias="type"),
+    connection_id: uuid.UUID | None = Form(None),
+    db: Session = Depends(get_db),
+):
+    current_user = _get_dashboard_user(request, db)
+    if not current_user:
+        raise HTTPException(401, "Ta session a expiré. Reconnecte-toi.")
+
+    existing = None
+    if connection_id:
+        existing = get_owned_connection(db, connection_id, current_user.id)
+        if not existing or existing.type != connection_type:
+            raise HTTPException(404, "Ce destinataire n'existe plus.")
+
+    result = probe_connection(
+        form.name, connection_type, form.credentials(connection_type, existing), form.default_path
+    )
+    return {"ok": result.ok, "message": result.message}
+
+
 @router.post("/connections")
 def dashboard_create_connection(
     request: Request,
-    name: str = Form(...),
-    connection_type: str = Form(..., alias="type"),
-    sftp_host: str | None = Form(None),
-    sftp_port: str | None = Form(None),
-    sftp_user: str | None = Form(None),
-    sftp_pass: str | None = Form(None),
-    azure_conn_string: str | None = Form(None),
-    default_path: str | None = Form(None),
+    form: RecipientForm = Depends(),
+    connection_type: ConnectionType = Form(..., alias="type"),
     db: Session = Depends(get_db),
 ):
     current_user = _get_dashboard_user(request, db)
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
-    try:
-        type_enum = ConnectionType(connection_type)
-    except ValueError:
-        raise HTTPException(422, f"Unknown connection type: {connection_type}")
-
-    if type_enum == ConnectionType.SFTP:
-        credentials = {"host": sftp_host, "port": sftp_port, "username": sftp_user, "password": sftp_pass}
-    else:
-        credentials = {"connection_string": azure_conn_string}
-
-    credentials = {k: v for k, v in credentials.items() if v}
-    validate_credentials(type_enum, credentials)
-
-    encrypted_creds = encrypt(json.dumps(credentials))
-    new_connection = Connection(
-        owner_id=current_user.id, name=name, type=type_enum, encrypted_credentials=encrypted_creds,
-        default_path=(default_path or "").strip() or None,
-    )
-    db.add(new_connection)
+    db.add(Connection(
+        owner_id=current_user.id,
+        name=form.name,
+        type=connection_type,
+        encrypted_credentials=encrypt(json.dumps(form.credentials(connection_type))),
+        default_path=form.default_path,
+    ))
     db.commit()
 
     return RedirectResponse(url="/dashboard/recipients", status_code=303)
@@ -463,13 +504,7 @@ def connection_edit_page(connection_id: uuid.UUID, request: Request, db: Session
 def connection_edit_submit(
     connection_id: uuid.UUID,
     request: Request,
-    name: str = Form(...),
-    sftp_host: str | None = Form(None),
-    sftp_port: str | None = Form(None),
-    sftp_user: str | None = Form(None),
-    sftp_pass: str | None = Form(None),
-    azure_conn_string: str | None = Form(None),
-    default_path: str | None = Form(None),
+    form: RecipientForm = Depends(),
     db: Session = Depends(get_db),
 ):
     current_user = _get_dashboard_user(request, db)
@@ -480,27 +515,9 @@ def connection_edit_submit(
     if not connection:
         raise HTTPException(404, "Connection not found")
 
-    existing_credentials = _decrypt_credentials(connection)
-
-    if connection.type == ConnectionType.SFTP:
-        updated = {
-            "host": sftp_host or existing_credentials.get("host"),
-            "port": sftp_port or existing_credentials.get("port"),
-            "username": sftp_user or existing_credentials.get("username"),
-            "password": sftp_pass or existing_credentials.get("password"),
-        }
-        if existing_credentials.get("private_key"):
-            updated["private_key"] = existing_credentials["private_key"]
-    else:
-        updated = {
-            "connection_string": azure_conn_string or existing_credentials.get("connection_string"),
-        }
-
-    validate_credentials(connection.type, updated)
-
-    connection.name = name
-    connection.default_path = (default_path or "").strip() or None
-    connection.encrypted_credentials = encrypt(json.dumps(updated))
+    connection.encrypted_credentials = encrypt(json.dumps(form.credentials(connection.type, connection)))
+    connection.name = form.name
+    connection.default_path = form.default_path
     db.commit()
 
     return RedirectResponse(url="/dashboard/recipients", status_code=303)

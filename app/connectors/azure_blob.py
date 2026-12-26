@@ -1,6 +1,7 @@
 import hashlib
 from pathlib import Path
 
+from azure.core.exceptions import AzureError
 from azure.storage.blob import BlobServiceClient, ContentSettings
 
 from app.core.config import settings
@@ -94,3 +95,15 @@ def file_sha256(container_name: str, blob_name: str, connection_string: str | No
     for chunk in client.get_blob_client(container_name, blob_name).download_blob().chunks():
         digest.update(chunk)
     return digest.hexdigest()
+
+
+def probe(container_name: str, blob_name: str, connection_string: str) -> bool:
+    """Dépose un petit blob puis l'efface. Renvoie False s'il n'a pas pu être effacé."""
+    container_client = _ensure_container(_get_blob_service_client(connection_string), container_name)
+    blob_client = container_client.get_blob_client(blob_name)
+    blob_client.upload_blob(b"BridgeOps")
+    try:
+        blob_client.delete_blob()
+    except AzureError:
+        return False
+    return True

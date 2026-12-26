@@ -1,0 +1,8 @@
+<div class="field field-full">
+  <label for="{{ prefix }}-azure">Chaîne de connexion</label><input id="{{ prefix }}-azure" name="azure_conn_string" type="password" autocomplete="off" aria-describedby="{{ prefix }}-azure-hint" {% if connection %}placeholder="Vide pour ne pas changer"{% else %}required{% endif %}>
+  <span class="field-hint" id="{{ prefix }}-azure-hint">Dans le portail Azure, ouvre ton compte de stockage, puis « Clés d'accès ». Elle commence par DefaultEndpointsProtocol.</span>
+</div>
+<div class="field field-full">
+  <label for="{{ prefix }}-container">Conteneur (facultatif)</label><input id="{{ prefix }}-container" name="default_path" value="{{ connection.default_path or '' if connection else '' }}" placeholder="bridgeops" pattern="[a-z0-9](-?[a-z0-9]){2,62}" title="De 3 à 63 caractères : minuscules, chiffres et tirets" aria-describedby="{{ prefix }}-container-hint">
+  <span class="field-hint" id="{{ prefix }}-container-hint">Minuscules, chiffres et tirets. S'il n'existe pas, il est créé.</span>
+</div>

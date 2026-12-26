@@ -143,3 +143,29 @@ def file_sha256(
         return digest.hexdigest()
     finally:
         transport.close()
+
+
+def probe(
+    remote_dir: str,
+    filename: str,
+    host: str,
+    port: int,
+    username: str,
+    password: str | None = None,
+    private_key: str | None = None,
+) -> bool:
+    """Dépose un petit fichier puis l'efface. Renvoie False s'il n'a pas pu être
+    effacé : certains serveurs acceptent les dépôts sans autoriser la suppression."""
+    transport = _connect(host, port, username, password, private_key)
+    try:
+        with _open_sftp(transport) as sftp:
+            _ensure_remote_dir(sftp, remote_dir)
+            remote_path = posixpath.join(remote_dir.strip(), filename)
+            sftp.putfo(io.BytesIO(b"BridgeOps"), remote_path, confirm=False)
+            try:
+                sftp.remove(remote_path)
+            except OSError:
+                return False
+            return True
+    finally:
+        transport.close()

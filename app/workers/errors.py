@@ -1,5 +1,6 @@
 """Traduit une erreur technique en explication utile, et dit si réessayer a un sens."""
 
+import socket
 from dataclasses import dataclass
 from enum import Enum
 
@@ -53,6 +54,17 @@ def explain(exc: Exception, stage: Stage, server_name: str) -> Explanation:
             f"« {server_name} » a refusé la demande. Vérifie le nom du conteneur dans la page Destinataires.",
             False,
         )
+    if isinstance(exc, socket.gaierror):
+        return Explanation(
+            f"L'adresse de « {server_name} » est introuvable. Elle contient une erreur, ou le serveur est éteint.",
+            True,
+        )
+    if isinstance(exc, (ConnectionRefusedError, TimeoutError)):
+        return Explanation(
+            f"« {server_name} » ne répond pas. Il est éteint, ou son adresse ou son port contient une erreur.", True
+        )
+    if isinstance(exc, ValueError) and stage is Stage.DESTINATION:
+        return Explanation(f"Les informations de connexion de « {server_name} » sont mal écrites.", False)
     if stage is Stage.PREPARATION:
         return Explanation("BridgeOps n'a pas pu préparer cet envoi.", True)
     return Explanation(f"« {server_name} » ne répond pas ou a coupé la connexion.", True)

@@ -1,0 +1,10 @@
+{% if connection is defined and connection %}
+<input type="hidden" name="connection_id" value="{{ connection.id }}">
+<input type="hidden" name="type" value="{{ connection.type.value }}">
+{% endif %}
+<p class="muted">Le test dépose un petit fichier chez le destinataire, puis l'efface.</p>
+<p class="test-result" role="status" data-test-result hidden></p>
+<div class="actions">
+  <button type="button" class="btn btn-quiet" data-test>Tester la connexion</button>
+  <button type="submit" class="btn">{{ label }}</button>
+</div>
