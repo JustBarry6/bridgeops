@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Modifier {{ connection.name }} — BridgeOps{% endblock %}
+{% block main %}
+<p><a href="/dashboard/locations">Retour aux lieux</a></p>
+<h1>Modifier {{ connection.name }}</h1>
+<form data-ajax data-next="/dashboard/locations" action="/dashboard/locations/{{ connection.id }}" class="panel" data-location-form>
+  <div class="fields">
+    <div class="field field-full"><label for="name">Nom affiché dans BridgeOps</label><input id="name" name="name" value="{{ connection.name }}" required></div>
+    {% with prefix="edit" %}
+    {% if connection.type.value == "sftp" %}{% include "_sftp_fields.html" %}{% else %}{% include "_azure_fields.html" %}{% endif %}
+    {% endwith %}
+    {% if fingerprint %}
+    <div class="field field-full">
+      <span>Identité du serveur, enregistrée à la première connexion</span>
+      <code class="fingerprint">{{ fingerprint }}</code>
+      <label><input type="checkbox" name="accept_new_key" value="true"> Le serveur a été remplacé : accepter sa nouvelle identité</label>
+    </div>
+    {% endif %}
+  </div>
+  {% with label="Enregistrer" %}{% include "_location_actions.html" %}{% endwith %}
+</form>
+<script src="/static/locations.js?v=1" defer></script>
+{% endblock %}

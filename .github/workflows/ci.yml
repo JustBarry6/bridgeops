@@ -59,10 +59,9 @@ jobs:
         env:
           DATABASE_URL: postgresql://bridgeops:bridgeops@localhost:5432/bridgeops
           REDIS_URL: redis://localhost:6379/0
-          AZURE_STORAGE_CONNECTION_STRING: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://localhost:10000/devstoreaccount1;"
+          DEMO_AZURE_CONNECTION_STRING: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://localhost:10000/devstoreaccount1;"
           JWT_SECRET_KEY: test-secret-key
           FERNET_KEY: "URWlnPHJPHgKrbAtk2dDzHBa-wvqDpBDkvIAsCenNlA="
-          SIMULATE_FAILURE: "false"
           SFTP_TEST_HOST: localhost
           SFTP_TEST_PORT: "2222"
         run: pytest

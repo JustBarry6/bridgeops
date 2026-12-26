@@ -8,5 +8,22 @@ celery_app = Celery(
     backend=settings.redis_url,
 )
 
+# Chargé par le worker seulement : ce module dépend des services, qui dépendent des tâches.
+celery_app.conf.imports = ("app.workers.planner",)
+
+celery_app.conf.beat_schedule = {
+    "plan": {
+        "task": "plan",
+        "schedule": settings.planner_interval_seconds,
+        "options": {"expires": settings.planner_interval_seconds},
+    },
+    "recover-stale-transfers": {
+        "task": "recover_stale_transfers",
+        "schedule": settings.recovery_check_interval_seconds,
+        # Inutile d'empiler les vérifications si aucun worker n'est disponible.
+        "options": {"expires": settings.recovery_check_interval_seconds},
+    },
+}
+
 # Importé ici pour que Celery enregistre les tâches au démarrage du worker.
 from app.workers import tasks  # noqa: F401

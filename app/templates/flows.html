@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Envois programmés — BridgeOps{% endblock %}
+{% block main %}
+<div class="page-head">
+  <h1>Envois programmés</h1>
+  <a class="btn" href="/dashboard/flows/new">Programmer un envoi</a>
+</div>
+<p class="muted">{% if alerts_enabled %}BridgeOps les lance tout seul. Si un envoi échoue ou prend du retard, tu reçois un e-mail.{% else %}Les alertes par e-mail sont désactivées : aucun serveur d'e-mail n'est configuré.{% endif %}</p>
+<p id="page-error" class="error-message" role="alert" hidden></p>
+
+<ul class="rows">
+  {% for flow in flows %}
+  <li class="panel row">
+    <span>
+      <a class="board-name" href="/dashboard/flows/{{ flow.id }}">{{ flow.name }}</a>
+      <span>{% if flow.trigger.value == "time" %}{{ "Du lundi au vendredi" if flow.days.value == "weekdays" else "Chaque jour" }} à {{ flow.time_of_day.strftime("%H:%M") }}{% elif flow.trigger.value == "after" %}Après « {{ flow_names[flow.after_flow_id] }} »{% else %}À la main{% endif %}{% if flow.deadline %}, arrivé avant {{ flow.deadline.strftime("%H:%M") }}{% endif %}{% if not flow.is_active %} (en pause){% endif %}</span>
+      <span class="muted">De « {{ names[flow.source_connection_id] }} » vers « {{ names[flow.destination_connection_id] }} », {% if flow.file_pattern == "*" %}tous les fichiers{% else %}fichiers {{ flow.file_pattern }}{% endif %}</span>
+    </span>
+    <span class="row-actions">
+      <a class="btn btn-quiet" href="/dashboard/flows/{{ flow.id }}">Voir et modifier</a>
+      {% if flow.trigger.value != "manual" %}
+      <form data-ajax action="/dashboard/flows/{{ flow.id }}/{{ 'pause' if flow.is_active else 'resume' }}"><button class="btn btn-quiet">{{ "Mettre en pause" if flow.is_active else "Reprendre" }}</button></form>
+      {% endif %}
+      <form data-ajax action="/dashboard/flows/{{ flow.id }}/delete"><button class="btn btn-quiet btn-danger">Supprimer</button></form>
+    </span>
+  </li>
+  {% else %}
+  <li class="muted">Aucun envoi programmé pour le moment.</li>
+  {% endfor %}
+</ul>
+{% endblock %}

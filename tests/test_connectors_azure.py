@@ -1,31 +1,29 @@
+import hashlib
 import uuid
 
 import pytest
 
-from app.connectors.azure_blob import upload_file
+from app.connectors.location import AzureLocation
 from app.core.config import settings
 
 
-def test_upload_file_to_azurite(tmp_path):
-    test_file = tmp_path / "sample.txt"
-    test_file.write_text("hello from pytest")
-
-    blob_name, file_hash = upload_file(
-        source_path=str(test_file),
-        container_name="pytest-container",
-        transfer_id=str(uuid.uuid4()),
-        connection_string=settings.azure_storage_connection_string,
-    )
-
-    assert blob_name.endswith("sample.txt")
-    assert len(file_hash) == 32
+@pytest.fixture
+def azure() -> AzureLocation:
+    return AzureLocation(settings.demo_azure_connection_string)
 
 
-def test_upload_file_missing_source_raises(tmp_path):
-    with pytest.raises(FileNotFoundError):
-        upload_file(
-            source_path=str(tmp_path / "does-not-exist.txt"),
-            container_name="pytest-container",
-            transfer_id=str(uuid.uuid4()),
-            connection_string=settings.azure_storage_connection_string,
-        )
+@pytest.mark.parametrize("subfolder", ["", "/2026/12"])
+def test_round_trip_on_azurite(azure, tmp_path, subfolder):
+    folder = f"pytest-{uuid.uuid4().hex}{subfolder}"
+    original = tmp_path / "original.txt"
+    original.write_text("bonjour")
+
+    azure.upload(str(original), folder, "rapport.txt")
+    assert azure.list_files(folder) == ["rapport.txt"]
+
+    azure.download(folder, "rapport.txt", str(tmp_path / "copie.txt"))
+    assert (tmp_path / "copie.txt").read_text() == "bonjour"
+    assert azure.sha256(folder, "rapport.txt") == hashlib.sha256(b"bonjour").hexdigest()
+
+    assert azure.probe(folder, "test.txt") is True
+    assert azure.list_files(folder) == ["rapport.txt"]

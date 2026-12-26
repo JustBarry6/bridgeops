@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Lieux — BridgeOps{% endblock %}
+{% block main %}
+<h1>Lieux</h1>
+<p class="muted">Les endroits où BridgeOps prend et dépose tes fichiers.</p>
+<p id="page-error" class="error-message" role="alert" hidden></p>
+
+<ul class="rows">
+  {% for connection in connections %}
+  <li class="panel row">
+    <span>
+      <strong>{{ connection.name }}</strong>
+      <span class="muted">{% if connection.is_demo %}Lieu d'exemple, {% endif %}{% if connection.type.value == "sftp" %}serveur SFTP{% else %}stockage Azure{% endif %}{% if connection.is_demo %}{% elif connection.default_path %}, {{ connection.default_path }}{% endif %}</span>
+    </span>
+    <span class="row-actions">
+      {% if not connection.is_demo %}<a class="btn btn-quiet" href="/dashboard/locations/{{ connection.id }}">Modifier</a>{% endif %}
+      <form data-ajax action="/dashboard/locations/{{ connection.id }}/delete">
+        <button type="submit" class="btn btn-quiet btn-danger">Supprimer</button>
+      </form>
+    </span>
+  </li>
+  {% else %}
+  <li class="muted">Aucun lieu pour le moment.</li>
+  {% endfor %}
+</ul>
+
+<h2>Ajouter un lieu</h2>
+<form data-ajax action="/dashboard/locations" class="panel" data-location-form>
+  <fieldset class="guide-step">
+    <legend>1. Où sont rangés les fichiers ?</legend>
+    <div class="choices">
+      <label class="choice">
+        <input type="radio" name="type" value="sftp" checked>
+        <span><strong>Sur un serveur (SFTP)</strong><span class="muted">On t'a donné une adresse, un nom d'utilisateur et un mot de passe.</span></span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="type" value="azure_blob">
+        <span><strong>Dans le cloud de Microsoft</strong><span class="muted">Un compte de stockage Azure Blob Storage.</span></span>
+      </label>
+    </div>
+  </fieldset>
+
+  <fieldset class="guide-step">
+    <legend>2. Comment s'y connecter ?</legend>
+    <fieldset class="fields" data-type="sftp">
+      {% with prefix="new", credentials={"port": "22"}, connection=None %}{% include "_sftp_fields.html" %}{% endwith %}
+    </fieldset>
+    <fieldset class="fields" data-type="azure_blob" disabled hidden>
+      {% with prefix="new", connection=None %}{% include "_azure_fields.html" %}{% endwith %}
+    </fieldset>
+  </fieldset>
+
+  <fieldset class="guide-step">
+    <legend>3. Quel nom lui donner ?</legend>
+    <div class="field"><label for="name">Nom affiché dans BridgeOps</label><input id="name" name="name" placeholder="Comptabilité, Fournisseur…" required></div>
+  </fieldset>
+
+  {% with label="Ajouter" %}{% include "_location_actions.html" %}{% endwith %}
+</form>
+<script src="/static/locations.js?v=1" defer></script>
+{% endblock %}

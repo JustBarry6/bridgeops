@@ -1,118 +1,52 @@
 import uuid
-from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+
+import pytest
 
 
-@patch("app.services.transfers.execute_transfer")
-def test_create_transfer_dispatches_task(mock_execute_transfer, authenticated_client):
-    mock_execute_transfer.delay.return_value.id = "fake-task-id"
-    response = authenticated_client.post(
-        "/transfers",
-        json={"source": "sample-files/test.txt", "destination": "transfers"},
-    )
+@pytest.fixture
+def payload(authenticated_client) -> dict:
+    connection = authenticated_client.post("/connections", json={
+        "name": "Stock",
+        "type": "sftp",
+        "credentials": {"host": "sftp.example.com", "port": "22", "username": "moi", "password": "secret"},
+    }).json()
+    return {
+        "source_connection_id": connection["id"],
+        "source": "depart",
+        "file_pattern": "*.csv",
+        "destination_connection_id": connection["id"],
+        "destination": "arrivee",
+    }
+
+
+def test_create_transfer_dispatches_task(authenticated_client, payload, dispatched):
+    response = authenticated_client.post("/transfers", json=payload)
+
     assert response.status_code == 201
-    body = response.json()
-    assert body["status"] == "queued"
-    mock_execute_transfer.delay.assert_called_once_with(body["id"])
+    assert response.json()["status"] == "queued"
+    dispatched.assert_called_once_with(response.json()["id"])
+    assert response.json()["id"] in [t["id"] for t in authenticated_client.get("/transfers").json()]
 
 
 def test_get_transfer_not_found_returns_404(authenticated_client):
-    response = authenticated_client.get(f"/transfers/{uuid.uuid4()}")
+    assert authenticated_client.get(f"/transfers/{uuid.uuid4()}").status_code == 404
+
+
+@pytest.mark.parametrize("field", ["source_connection_id", "destination_connection_id"])
+def test_create_transfer_rejects_connection_not_owned(authenticated_client, payload, dispatched, field):
+    response = authenticated_client.post("/transfers", json=payload | {field: str(uuid.uuid4())})
     assert response.status_code == 404
+    dispatched.assert_not_called()
 
 
-@patch("app.services.transfers.execute_transfer")
-def test_list_transfers_returns_created_transfer(mock_execute_transfer, authenticated_client):
-    mock_execute_transfer.delay.return_value.id = "fake-task-id"
-    create_response = authenticated_client.post(
-        "/transfers",
-        json={"source": "sample-files/test.txt", "destination": "transfers"},
-    )
-    transfer_id = create_response.json()["id"]
-
-    response = authenticated_client.get("/transfers")
-    assert transfer_id in [t["id"] for t in response.json()]
-
-
-def test_create_transfer_rejects_connection_not_owned(authenticated_client):
-    fake_connection_id = uuid.uuid4()
-    response = authenticated_client.post(
-        "/transfers",
-        json={
-            "source": "sample-files/test.txt",
-            "destination": "transfers",
-            "destination_connection_id": str(fake_connection_id),
-        },
-    )
-    assert response.status_code == 404
-
-
-@patch("app.api.dashboard.list_azure_files", return_value=["demo-transfer_test.txt"])
-@patch("app.services.transfers.execute_transfer")
-def test_transfer_detail_shows_before_after_snapshot(
-    mock_execute_transfer,
-    _mock_azure_files,
-    authenticated_client,
-):
-    mock_execute_transfer.delay.return_value.id = "fake-task-id"
-    authenticated_client.post(
-        "/dashboard/login",
-        data={"email": "pytest@example.com", "password": "testpassword123"},
-    )
-
-    create_response = authenticated_client.post(
-        "/transfers",
-        json={"source": "sample-files/test.txt", "destination": "transfers"},
-    )
-    transfer_id = create_response.json()["id"]
-
-    response = authenticated_client.get(f"/dashboard/transfers/{transfer_id}")
-
-    assert response.status_code == 200
-    body = response.text
-    assert "Source" in body
-    assert "Destination" in body
-    assert "test.txt" in body
-    mock_execute_transfer.delay.assert_called_once_with(transfer_id)
-
-
-@patch("app.services.transfers.execute_transfer")
-def test_create_transfer_with_future_schedule_is_scheduled(mock_execute_transfer, authenticated_client):
-    mock_execute_transfer.apply_async.return_value.id = "fake-task-id"
-    future = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
-    response = authenticated_client.post(
-        "/transfers",
-        json={"source": "sample-files/test.txt", "destination": "transfers", "scheduled_at": future},
-    )
-    assert response.status_code == 201
-    assert response.json()["status"] == "scheduled"
-    mock_execute_transfer.apply_async.assert_called_once()
-
-
-def test_create_transfer_with_past_schedule_rejected(authenticated_client):
-    past = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
-    response = authenticated_client.post(
-        "/transfers",
-        json={"source": "sample-files/test.txt", "destination": "transfers", "scheduled_at": past},
-    )
+def test_a_server_file_cannot_be_used_as_source(authenticated_client, payload, dispatched):
+    """Un transfert part toujours d'un emplacement enregistré, jamais du disque de BridgeOps."""
+    del payload["source_connection_id"]
+    response = authenticated_client.post("/transfers", json=payload | {"source": "/etc/passwd"})
     assert response.status_code == 422
 
 
-@patch("app.services.transfers.execute_transfer")
-def test_cancel_scheduled_transfer(mock_execute_transfer, authenticated_client):
-    mock_execute_transfer.apply_async.return_value.id = "fake-task-id"
-    future = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
-    create_response = authenticated_client.post(
-        "/transfers",
-        json={"source": "sample-files/test.txt", "destination": "transfers", "scheduled_at": future},
-    )
-    transfer_id = create_response.json()["id"]
-
-    with patch("app.api.transfers.celery_app") as mock_celery_app:
-        cancel_response = authenticated_client.post(f"/transfers/{transfer_id}/cancel")
-        assert cancel_response.status_code == 200
-        assert cancel_response.json()["status"] == "cancelled"
-        mock_celery_app.control.revoke.assert_called_once_with("fake-task-id")
-
-        second_cancel = authenticated_client.post(f"/transfers/{transfer_id}/cancel")
-        assert second_cancel.status_code == 409
+def test_queued_transfer_can_be_cancelled_once(authenticated_client, payload, dispatched):
+    transfer_id = authenticated_client.post("/transfers", json=payload).json()["id"]
+    assert authenticated_client.post(f"/transfers/{transfer_id}/cancel").json()["status"] == "cancelled"
+    assert authenticated_client.post(f"/transfers/{transfer_id}/cancel").status_code == 409

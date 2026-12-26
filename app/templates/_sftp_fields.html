@@ -1,0 +1,11 @@
+<div class="field"><label for="{{ prefix }}-host">Adresse du serveur</label><input id="{{ prefix }}-host" name="sftp_host" value="{{ credentials.host or '' }}" placeholder="sftp.exemple.fr" autocomplete="off" required></div>
+<div class="field">
+  <label for="{{ prefix }}-port">Port</label><input id="{{ prefix }}-port" name="sftp_port" type="number" min="1" max="65535" value="{{ credentials.port or '' }}" aria-describedby="{{ prefix }}-port-hint" required>
+  <span class="field-hint" id="{{ prefix }}-port-hint">Laisse 22 si on ne t'a rien précisé.</span>
+</div>
+<div class="field"><label for="{{ prefix }}-user">Utilisateur</label><input id="{{ prefix }}-user" name="sftp_user" value="{{ credentials.username or '' }}" autocomplete="off" required></div>
+<div class="field"><label for="{{ prefix }}-pass">Mot de passe</label><input id="{{ prefix }}-pass" name="sftp_pass" type="password" autocomplete="new-password" {% if connection %}placeholder="Vide pour ne pas changer"{% else %}required{% endif %}></div>
+<div class="field field-full">
+  <label for="{{ prefix }}-path">Dossier où ranger les fichiers (facultatif)</label><input id="{{ prefix }}-path" name="default_path" value="{{ connection.default_path or '' if connection else '' }}" aria-describedby="{{ prefix }}-path-hint">
+  <span class="field-hint" id="{{ prefix }}-path-hint">Vide, les fichiers arrivent dans le dossier d'accueil de l'utilisateur. S'il n'existe pas, le dossier est créé.</span>
+</div>

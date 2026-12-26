@@ -1,74 +1,33 @@
 {% extends "base.html" %}
-{% block title %}Transfert {{ transfer.id }} — BridgeOps{% endblock %}
-{% block body %}
-<div class="topbar">
-  <div class="brand">BridgeOps<span>Cloud File Orchestrator</span></div>
-  <a href="/dashboard" class="btn btn-ghost">&larr; Retour</a>
+{% block title %}{{ item.name }} — BridgeOps{% endblock %}
+{% block main %}
+<p><a href="{{ "/dashboard" if transfer.flow_id else "/dashboard/send" }}">{{ "Retour à la journée" if transfer.flow_id else "Retour" }}</a></p>
+<h1>{{ item.name }}</h1>
+<div id="transfer" data-id="{{ item.id }}"></div>
+
+{% if transfer.flow_id %}
+<p id="page-error" class="error-message" role="alert" hidden></p>
+<div class="actions page-actions">
+  <form data-ajax data-next="/dashboard" action="/dashboard/flows/{{ transfer.flow_id }}/run"><button class="btn btn-quiet">Envoyer à nouveau</button></form>
+  <a class="btn btn-quiet" href="/dashboard/flows/{{ transfer.flow_id }}">Modifier l'heure ou les fichiers</a>
 </div>
+{% endif %}
 
-<main>
-  <div class="panel">
-    <h2>Détail du transfert</h2>
-    <p class="mono">{{ transfer.id }}</p>
-    {% if transfer.name %}<p><strong>{{ transfer.name }}</strong></p>{% endif %}
-    <p>{{ transfer.source }} &rarr; {{ transfer.destination }}</p>
-    {% if transfer.scheduled_at %}<p class="mono">Programmé pour {{ transfer.scheduled_at }}</p>{% endif %}
-    <p>
-      <span class="status-badge status-{{ transfer.status.value }}">
-        <span class="status-dot"></span>
-        {% if transfer.status.value == 'scheduled' %}Programmé{% elif transfer.status.value == 'queued' %}En file{% elif transfer.status.value == 'running' %}En cours{% elif transfer.status.value == 'completed' %}Terminé{% elif transfer.status.value == 'failed' %}Échoué{% elif transfer.status.value == 'cancelled' %}Annulé{% else %}{{ transfer.status.value }}{% endif %}
-      </span>
-    </p>
-  </div>
-
-  {% if snapshot.error %}
-  <div class="panel">
-    <p class="error-message" style="margin:0;">Impossible d'interroger la source ou la destination pour le moment.</p>
-  </div>
-  {% else %}
-  <div class="snapshot-grid">
-    <section class="panel snapshot-card">
-      <h2>Source</h2>
-      <p class="section-copy">{{ snapshot.source_connection.name if snapshot.source_connection else "Fichier local" }}</p>
-      <p class="snapshot-count">{{ snapshot.source_items|length }} fichier(s)</p>
-      {% if snapshot.source_items %}
-      <ul class="snapshot-list">{% for item in snapshot.source_items %}<li>{{ item }}</li>{% endfor %}</ul>
-      {% else %}
-      <p class="snapshot-empty">{% if transfer.file_pattern %}Aucun fichier ne correspond au filtre.{% else %}Aucun fichier trouvé.{% endif %}</p>
-      {% endif %}
-    </section>
-
-    <section class="panel snapshot-card">
-      <h2>Destination</h2>
-      <p class="section-copy">{{ snapshot.destination_connection.name if snapshot.destination_connection else "Azure Blob par défaut" }}</p>
-      <p class="snapshot-count">{{ snapshot.destination_items|length }} fichier(s)</p>
-      {% if snapshot.destination_items %}
-      <ul class="snapshot-list">{% for item in snapshot.destination_items %}<li>{{ item }}</li>{% endfor %}</ul>
-      {% else %}
-      <p class="snapshot-empty">Aucun fichier trouvé à cet emplacement.</p>
-      {% endif %}
-    </section>
-  </div>
-
-  <div class="panel">
-    <h2>Vérification</h2>
-    {% if transfer.status.value == 'failed' %}
-    <p class="snapshot-empty">Le transfert a échoué — voir le journal ci-dessous.</p>
-    {% elif transfer.status.value == 'scheduled' %}
-    <p class="snapshot-empty">Le transfert est programmé — la vérification sera fiable une fois l'heure atteinte et l'exécution terminée.</p>
-    {% elif transfer.status.value == 'cancelled' %}
-    <p class="snapshot-empty">Le transfert a été annulé avant son exécution.</p>
-    {% elif transfer.status.value != 'completed' %}
-    <p class="snapshot-empty">Transfert en cours — la vérification sera fiable une fois terminé.</p>
-    {% else %}
-    <p class="snapshot-empty">{{ snapshot.matched_items|length }} fichier(s) sur {{ snapshot.source_items|length }} confirmé(s) à destination.</p>
-    {% endif %}
-  </div>
-  {% endif %}
-
-  <div class="panel">
-    <h2>Journal</h2>
-    <div class="log-block">{{ transfer.log }}</div>
-  </div>
-</main>
+<details class="panel">
+  <summary>Journal technique</summary>
+  <p class="muted">De {% if transfer.is_upload %}ton ordinateur{% else %}{{ transfer.source }}/{{ transfer.file_pattern }}{% endif %} vers {{ transfer.destination }}</p>
+  <pre>{{ transfer.log }}</pre>
+</details>
+<script src="/static/transfers.js?v=5" defer></script>
+<script type="module">
+  const holder = document.querySelector('#transfer');
+  let previousStatus = {{ item.status | tojson }};
+  const refresh = () => request(`/dashboard/api/transfers/${holder.dataset.id}`).then((transfer) => {
+    // Le journal est rendu par le serveur : on recharge quand l'envoi change d'état.
+    if (transfer.status !== previousStatus) window.location.reload();
+    else holder.replaceChildren(transferCard(transfer, refresh, true));
+    return isActive(transfer);
+  });
+  poll(refresh);
+</script>
 {% endblock %}

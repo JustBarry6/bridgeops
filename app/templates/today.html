@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Aujourd'hui — BridgeOps{% endblock %}
+{% block main %}
+<div class="page-head">
+  <h1>Aujourd'hui</h1>
+  <a class="btn" href="/dashboard/flows/new">Programmer un envoi</a>
+</div>
+<p class="muted">Les fichiers que BridgeOps envoie tout seul, et où ils en sont.</p>
+<p id="summary" class="day-summary" aria-live="polite"></p>
+<p id="page-error" class="error-message" role="alert" hidden></p>
+
+<div id="hint" class="panel hint" hidden>
+  <p><strong>Dans cet exemple, une boutique envoie chaque jour ses fichiers au siège.</strong> Les ventes, le stock et le rapport partent l'un après l'autre. La facture, elle, manque encore : dépose-la à la place de la boutique, et BridgeOps l'enverra tout seul.</p>
+</div>
+
+<ol id="board" class="board"></ol>
+
+<section id="empty" class="panel empty" hidden>
+  <h2>Rien n'est encore programmé</h2>
+  <p class="muted">Dis à BridgeOps quel fichier envoyer, d'où, vers où, et à quelle heure. Il l'envoie tout seul, vérifie qu'il est bien arrivé, et te prévient sinon.</p>
+  <form data-ajax action="/dashboard/flows/example">
+    <input type="hidden" name="timezone">
+    <div class="actions">
+      <button type="submit" class="btn">Voir un exemple</button>
+      <a class="btn btn-quiet" href="/dashboard/flows/new">Programmer mon premier envoi</a>
+    </div>
+  </form>
+</section>
+
+<script src="/static/transfers.js?v=5" defer></script>
+<script src="/static/today.js?v=3" defer></script>
+{% endblock %}

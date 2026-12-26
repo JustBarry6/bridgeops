@@ -1,3 +1,16 @@
+# Les réglages facultatifs du fichier .env sont lus par l'application elle-même,
+# à travers le volume « .:/app ».
+x-app: &app
+  build: .
+  volumes:
+    - .:/app
+  environment:
+    DATABASE_URL: ${DATABASE_URL:-postgresql://bridgeops:bridgeops@postgres:5432/bridgeops}
+    REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+    # Compte de développement public d'Azurite, sans valeur hors de cette machine.
+    DEMO_AZURE_CONNECTION_STRING: ${DEMO_AZURE_CONNECTION_STRING:-DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;}
+    SMTP_HOST: ${SMTP_HOST:-mailpit}
+
 services:
   postgres:
     image: postgres:16
@@ -9,11 +22,21 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bridgeops"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
   redis:
     image: redis:7
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
   azurite:
     image: mcr.microsoft.com/azure-storage/azurite
@@ -26,35 +49,47 @@ services:
     command: testuser:testpass:1001:1001:upload
     ports:
       - "2222:22"
-    #volumes:
-    #  - sftp_data:/home/testuser/upload
+
+  # Boîte de réception locale : les alertes s'y lisent sur http://localhost:8025
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "8025:8025"
 
   api:
-    build: .
+    <<: *app
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-    volumes:
-      - .:/app
     ports:
       - "8000:8000"
     depends_on:
-      - postgres
-      - redis
-      - azurite
-    env_file:
-      - .env
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      azurite:
+        condition: service_started
+      sftp-test:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
+  # Le worker et beat attendent l'API, qui crée les tables.
   worker:
-    build: .
+    <<: *app
     command: celery -A app.workers.celery_app:celery_app worker --loglevel=info
-    volumes:
-      - .:/app
     depends_on:
-      - postgres
-      - redis
-      - azurite
-    env_file:
-      - .env
+      api:
+        condition: service_healthy
+
+  beat:
+    <<: *app
+    command: celery -A app.workers.celery_app:celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   postgres_data:
-  #sftp_data:
