@@ -2,8 +2,7 @@
 
 
 ![status](https://img.shields.io/badge/status-en%20d%C3%A9veloppement-yellow)
-<!-- Badge CI à activer une fois GitHub Actions configuré :
-![CI](https://github.com/JustBarry6/bridgeops/actions/workflows/ci.yml/badge.svg) -->
+![CI](https://github.com/JustBarry6/bridgeops/actions/workflows/ci.yml/badge.svg)
 
 BridgeOps est un petit projet personnel pour orchestrer des transferts de fichiers. L’idée est simple: prendre un fichier source, l’envoyer vers une destination, garder l’historique, et repartir proprement en cas d’échec.
 
@@ -13,6 +12,8 @@ BridgeOps est un petit projet personnel pour orchestrer des transferts de fichie
 - lance l’exécution en asynchrone via Redis + Celery
 - enregistre un log par tentative
 - retente automatiquement en cas d’échec
+- reprend un transfert abandonné si le worker s’arrête brutalement
+- limite les sources locales à un seul dossier du serveur
 - gère deux types de destination: SFTP et Azure Blob Storage
 - chiffre les credentials en base
 
@@ -54,12 +55,23 @@ Pour les credentials, j’utilise `Fernet` parce que c’est simple à mettre en
 
 Azurite et le serveur SFTP de test servent à bosser localement sans dépendre d’un service externe.
 
+Pendant un transfert, le worker enregistre un signal en base toutes les 10 secondes. Celery Beat vérifie toutes les 30 secondes les transferts en cours et relance ceux dont le signal a plus de 60 secondes, trois fois au maximum.
+
 ## Lancer le projet
 
 ```bash
 cp .env.example .env
-docker compose up --build
+docker compose build
+docker compose run --rm --no-deps api python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
+
+Copie la clé affichée dans `FERNET_KEY`, dans le fichier `.env`. Sans elle, l’enregistrement d’une connexion échoue. Ensuite :
+
+```bash
+docker compose up
+```
+
+Les fichiers à envoyer depuis le serveur doivent se trouver dans le dossier `LOCAL_SOURCE_ROOT` (`sample-files` par défaut).
 
 L’API est disponible sur `http://localhost:8000`, et Swagger sur `http://localhost:8000/docs`.
 

@@ -12,7 +12,8 @@ def test_delete_connection_in_use_is_blocked(authenticated_client):
     )
     connection_id = connection_response.json()["id"]
 
-    with patch("app.api.transfers.execute_transfer"):
+    with patch("app.services.transfers.execute_transfer") as mock_execute_transfer:
+        mock_execute_transfer.delay.return_value.id = "fake-task-id"
         authenticated_client.post(
             "/transfers",
             json={

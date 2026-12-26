@@ -4,11 +4,13 @@ import os
 import posixpath
 import tempfile
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import paramiko
 from azure.core.exceptions import AzureError
 from celery.utils.log import get_task_logger
+from sqlalchemy import func
 
 from app.connectors.azure_blob import download_file as download_from_azure_blob
 from app.connectors.azure_blob import list_files as list_azure_files
@@ -19,14 +21,17 @@ from app.connectors.sftp import upload_file as upload_to_sftp
 from app.core.config import settings
 from app.core.crypto import decrypt
 from app.core.database import SessionLocal
+from app.core.paths import resolve_local_source, resolve_within
 from app.models.connection import Connection, ConnectionType
 from app.models.transfer import Transfer, TransferStatus
 from app.workers.celery_app import celery_app
+from app.workers.heartbeat import transfer_heartbeat
 
 logger = get_task_logger(__name__)
 
 MAX_RETRIES = 3
 RETRY_BACKOFF_SECONDS = 5
+MAX_RECOVERIES = 3
 
 
 class SimulatedFailure(Exception):
@@ -37,7 +42,7 @@ def _resolve_source_to_local(transfer: Transfer, connection: Connection | None, 
     """Renvoie un chemin local vers le fichier source, en le téléchargeant
     d'abord si la source vient d'une connexion distante."""
     if connection is None:
-        return transfer.source
+        return str(resolve_local_source(transfer.source))
 
     credentials = json.loads(decrypt(connection.encrypted_credentials))
     local_path = os.path.join(tmpdir, os.path.basename(transfer.source) or "source-file")
@@ -70,7 +75,7 @@ def _resolve_source_files(transfer: Transfer, connection: Connection | None, tmp
         return [(local_path, os.path.basename(transfer.source))]
 
     if connection is None:
-        source_dir = Path(transfer.source)
+        source_dir = resolve_local_source(transfer.source)
         if not source_dir.is_dir():
             raise FileNotFoundError(f"Source directory not found: {transfer.source}")
 
@@ -79,7 +84,8 @@ def _resolve_source_files(transfer: Transfer, connection: Connection | None, tmp
             raise FileNotFoundError(
                 f"No files matched pattern {transfer.file_pattern!r} in {transfer.source!r}"
             )
-        return [(str(path), path.name) for path in files]
+        # Un filtre comme « ../* » ou un lien symbolique peut sortir du dossier.
+        return [(str(resolve_local_source(path)), path.name) for path in files]
 
     credentials = json.loads(decrypt(connection.encrypted_credentials))
 
@@ -101,7 +107,7 @@ def _resolve_source_files(transfer: Transfer, connection: Connection | None, tmp
 
         resolved_files: list[tuple[str, str]] = []
         for filename in matched_files:
-            local_path = str(Path(tmpdir) / filename)
+            local_path = str(resolve_within(tmpdir, Path(tmpdir) / filename))
             Path(local_path).parent.mkdir(parents=True, exist_ok=True)
             download_from_sftp(
                 remote_path=posixpath.join(remote_dir, filename),
@@ -134,7 +140,7 @@ def _resolve_source_files(transfer: Transfer, connection: Connection | None, tmp
 
     resolved_files = []
     for blob_name, relative_name in matched_blobs:
-        local_path = str(Path(tmpdir) / relative_name)
+        local_path = str(resolve_within(tmpdir, Path(tmpdir) / relative_name))
         Path(local_path).parent.mkdir(parents=True, exist_ok=True)
         download_from_azure_blob(
             container_name=container_name,
@@ -200,6 +206,7 @@ def execute_transfer(self, transfer_id: str):
 
         transfer.retry_count = self.request.retries
         transfer.status = TransferStatus.RUNNING
+        transfer.heartbeat_at = datetime.now(UTC)
         transfer.log += f"Attempt {attempt} started\n"
         db.commit()
 
@@ -222,7 +229,7 @@ def execute_transfer(self, transfer_id: str):
             if not destination_connection:
                 raise ValueError(f"Destination connection {transfer.destination_connection_id} not found")
 
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with transfer_heartbeat(transfer.id), tempfile.TemporaryDirectory() as tmpdir:
             source_files = _resolve_source_files(transfer, source_connection, tmpdir)
             uploaded_files = []
             for local_path, original_name in source_files:
@@ -259,3 +266,39 @@ def execute_transfer(self, transfer_id: str):
             db.commit()
     finally:
         db.close()
+
+
+@celery_app.task(name="recover_stale_transfers")
+def recover_stale_transfers() -> int:
+    """Relance les transferts restés « running » alors que leur worker est mort."""
+    threshold = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=settings.stale_after_seconds)
+
+    with SessionLocal() as db:
+        stale_transfers = (
+            db.query(Transfer)
+            .filter(
+                Transfer.status == TransferStatus.RUNNING,
+                func.coalesce(Transfer.heartbeat_at, Transfer.updated_at) < threshold,
+            )
+            .with_for_update(skip_locked=True)
+            .all()
+        )
+
+        for transfer in stale_transfers:
+            # Borne le nombre de reprises : un fichier qui fait planter le worker
+            # à chaque fois ne doit pas tourner en boucle.
+            if transfer.recovery_count >= MAX_RECOVERIES:
+                transfer.status = TransferStatus.FAILED
+                transfer.log += "Worker lost again. No more recoveries — marking as failed.\n"
+                continue
+
+            transfer.recovery_count += 1
+            transfer.status = TransferStatus.QUEUED
+            transfer.log += f"Worker lost. Recovery {transfer.recovery_count}/{MAX_RECOVERIES} queued\n"
+            # Envoi avant le commit : le verrou de ligne fait attendre le worker
+            # jusqu'au commit, et un plantage ici laisse le transfert « running »,
+            # donc récupérable au passage suivant.
+            transfer.celery_task_id = execute_transfer.delay(str(transfer.id)).id
+
+        db.commit()
+        return len(stale_transfers)

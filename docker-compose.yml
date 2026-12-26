@@ -55,6 +55,16 @@ services:
     env_file:
       - .env
 
+  beat:
+    build: .
+    command: celery -A app.workers.celery_app:celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
+    volumes:
+      - .:/app
+    depends_on:
+      - redis
+    env_file:
+      - .env
+
 volumes:
   postgres_data:
   #sftp_data:

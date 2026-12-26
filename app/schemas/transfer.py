@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -20,8 +20,8 @@ class TransferCreate(BaseModel):
     def scheduled_at_must_be_future(cls, value: datetime | None) -> datetime | None:
         if value is None:
             return value
-        compare_value = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-        if compare_value <= datetime.now(timezone.utc):
+        compare_value = value if value.tzinfo else value.replace(tzinfo=UTC)
+        if compare_value <= datetime.now(UTC):
             raise ValueError("scheduled_at must be in the future")
         return value
 

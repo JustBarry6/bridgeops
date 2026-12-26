@@ -1,22 +1,24 @@
 import fnmatch
 import json
+import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import func
-from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError
 from pydantic import ValidationError
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.connectors.azure_blob import list_files as list_azure_files
 from app.connectors.sftp import list_files as list_sftp_files
 from app.core.config import settings
 from app.core.crypto import decrypt, encrypt
 from app.core.database import get_db
+from app.core.paths import resolve_local_source
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -26,11 +28,12 @@ from app.core.security import (
 from app.models.connection import Connection, ConnectionType
 from app.models.transfer import Transfer, TransferStatus
 from app.models.user import User
-
 from app.schemas.transfer import TransferCreate
 from app.services.connections import get_owned_connection, validate_credentials
 from app.services.transfers import create_transfer_for_user
 from app.workers.celery_app import celery_app
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 templates = Jinja2Templates(directory="app/templates")
@@ -56,7 +59,7 @@ def _decrypt_credentials(connection: Connection) -> dict[str, str]:
 
 
 def _local_source_items(source: str, file_pattern: str | None) -> list[str]:
-    path = Path(source)
+    path = resolve_local_source(source)
     if path.is_dir():
         files = [item.name for item in sorted(path.iterdir()) if item.is_file()]
         if file_pattern:
@@ -293,6 +296,7 @@ def transfer_detail_page(transfer_id: uuid.UUID, request: Request, db: Session =
     try:
         snapshot = _build_transfer_snapshot(transfer, db)
     except Exception as exc:
+        logger.exception("Could not build snapshot for transfer %s", transfer.id)
         snapshot = {
             "source_connection": None, "destination_connection": None,
             "source_items": [], "destination_items": [], "matched_items": [],
@@ -313,7 +317,7 @@ def dashboard_stats(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "Not authenticated")
 
     base_query = db.query(Transfer).filter(Transfer.owner_id == current_user.id)
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
 
     transfers_today = base_query.filter(func.date(Transfer.created_at) == today).count()
     running = base_query.filter(Transfer.status == TransferStatus.RUNNING).count()
@@ -417,7 +421,7 @@ def dashboard_create_transfer(
     parsed_scheduled_at = None
     if scheduled_at:
         try:
-            parsed_scheduled_at = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
+            parsed_scheduled_at = datetime.fromisoformat(scheduled_at)
         except ValueError:
             return RedirectResponse(url="/dashboard?error=invalid_schedule", status_code=303)
 

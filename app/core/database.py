@@ -3,7 +3,9 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.core.config import settings
 
-engine = create_engine(settings.database_url)
+# Les colonnes DateTime stockent de l'UTC sans fuseau : la session doit être en
+# UTC pour que PostgreSQL ne décale pas les dates à l'écriture.
+engine = create_engine(settings.database_url, connect_args={"options": "-c timezone=utc"})
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -21,6 +23,12 @@ def ensure_legacy_schema_compatibility() -> None:
             connection.execute(text("ALTER TABLE transfers ADD COLUMN scheduled_at TIMESTAMP"))
         if "celery_task_id" not in columns:
             connection.execute(text("ALTER TABLE transfers ADD COLUMN celery_task_id TEXT"))
+        if "heartbeat_at" not in columns:
+            connection.execute(text("ALTER TABLE transfers ADD COLUMN heartbeat_at TIMESTAMP"))
+        if "recovery_count" not in columns:
+            connection.execute(
+                text("ALTER TABLE transfers ADD COLUMN recovery_count INTEGER NOT NULL DEFAULT 0")
+            )
 
         if engine.dialect.name == "postgresql":
             enum_types = connection.execute(

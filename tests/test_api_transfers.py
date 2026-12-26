@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 
@@ -79,7 +79,7 @@ def test_transfer_detail_shows_before_after_snapshot(
 @patch("app.services.transfers.execute_transfer")
 def test_create_transfer_with_future_schedule_is_scheduled(mock_execute_transfer, authenticated_client):
     mock_execute_transfer.apply_async.return_value.id = "fake-task-id"
-    future = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    future = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
     response = authenticated_client.post(
         "/transfers",
         json={"source": "sample-files/test.txt", "destination": "transfers", "scheduled_at": future},
@@ -90,7 +90,7 @@ def test_create_transfer_with_future_schedule_is_scheduled(mock_execute_transfer
 
 
 def test_create_transfer_with_past_schedule_rejected(authenticated_client):
-    past = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    past = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
     response = authenticated_client.post(
         "/transfers",
         json={"source": "sample-files/test.txt", "destination": "transfers", "scheduled_at": past},
@@ -101,7 +101,7 @@ def test_create_transfer_with_past_schedule_rejected(authenticated_client):
 @patch("app.services.transfers.execute_transfer")
 def test_cancel_scheduled_transfer(mock_execute_transfer, authenticated_client):
     mock_execute_transfer.apply_async.return_value.id = "fake-task-id"
-    future = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    future = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
     create_response = authenticated_client.post(
         "/transfers",
         json={"source": "sample-files/test.txt", "destination": "transfers", "scheduled_at": future},

@@ -37,6 +37,8 @@ class Transfer(Base):
         nullable=False,
     )
     retry_count = Column(Integer, default=0)
+    heartbeat_at = Column(DateTime, nullable=True)
+    recovery_count = Column(Integer, nullable=False, default=0, server_default="0")
     priority = Column(Integer, default=0)
     log = Column(Text, default="")
     created_at = Column(DateTime, default=lambda: datetime.now(UTC))

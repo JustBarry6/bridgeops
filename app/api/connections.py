@@ -3,13 +3,13 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.crypto import encrypt
 from app.core.database import get_db
-from app.models.connection import Connection, ConnectionType
+from app.models.connection import Connection
 from app.models.user import User
 from app.schemas.connection import ConnectionCreate, ConnectionOut
 
