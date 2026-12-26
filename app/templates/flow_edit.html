@@ -44,7 +44,7 @@
     <legend>3. Et si ça se passe mal ?</legend>
     <div class="field">
       <label for="deadline">Doit être arrivé avant (facultatif)</label><input type="time" id="deadline" name="deadline" value="{{ time_value(flow.deadline if flow) }}" aria-describedby="deadline-hint">
-      <span class="field-hint" id="deadline-hint">Jusqu'à cette heure, BridgeOps attend un fichier absent. Ensuite, il te prévient. Sans heure limite, un fichier absent est un échec immédiat.</span>
+      <span class="field-hint" id="deadline-hint">Jusqu'à cette heure, BridgeOps attend un fichier absent. Ensuite, il te prévient. Sans heure limite, un fichier absent est un échec immédiat. Lancé à la main, un flux attend toujours 15 minutes.</span>
     </div>
   </fieldset>
 
@@ -57,7 +57,7 @@
 {% if flow %}
 <h2>Derniers passages</h2>
 <div id="history" data-flow="{{ flow.id }}"></div>
-<script src="/static/transfers.js?v=2" defer></script>
+<script src="/static/transfers.js?v=3" defer></script>
 {% endif %}
 <script src="/static/flow_edit.js?v=1" defer></script>
 {% endblock %}

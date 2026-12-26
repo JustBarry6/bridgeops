@@ -41,6 +41,11 @@ function transferSteps(transfer) {
   ];
 }
 
+function missingFile({ file_pattern: pattern, source }) {
+  const what = !pattern || pattern === '*' ? "Aucun fichier n'est" : `« ${pattern} » n'est pas`;
+  return `${what} encore sur « ${source} ».`;
+}
+
 function statusSentence(transfer) {
   const { status, recipient } = transfer;
   if (status === 'completed') {
@@ -48,7 +53,7 @@ function statusSentence(transfer) {
       ? `Bien arrivé sur « ${recipient} » : le contenu relu est identique à l'original.`
       : `Envoyé à « ${recipient} », sans contrôle à l'arrivée.`;
   }
-  if (status === 'waiting') return `Le fichier n'est pas encore là. BridgeOps l'attend jusqu'à ${formatTime(transfer.deadline_at)}.`;
+  if (status === 'waiting') return `${missingFile(transfer)} BridgeOps attend jusqu'à ${formatTime(transfer.deadline_at)}.`;
   if (status === 'cancelled') return 'Annulé.';
   if (status === 'failed') return transfer.error_message || "L'envoi a échoué.";
   if (transfer.next_attempt_at) {

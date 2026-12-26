@@ -45,7 +45,7 @@ def _collect_files(transfer: Transfer, source: Location | None, tmpdir: str) -> 
 
     names = [name for name in source.list_files(transfer.source) if fnmatch.fnmatch(name, transfer.file_pattern)]
     if not names:
-        raise NoMatchingFileError(f"No file matching {transfer.file_pattern!r} in {transfer.source!r}")
+        raise NoMatchingFileError(transfer.file_pattern)
 
     files = []
     for name in sorted(names):

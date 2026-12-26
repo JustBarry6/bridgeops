@@ -47,7 +47,7 @@ def _run_state(run: Transfer, now: datetime) -> RowState:
     if run.status == TransferStatus.WAITING:
         return RowState.WAITING
     if run.status in ACTIVE:
-        late = run.deadline_at is not None and as_utc(run.deadline_at) < now
+        late = run.planned_at and run.deadline_at and as_utc(run.deadline_at) < now
         return RowState.LATE if late else RowState.RUNNING
     return RowState.IDLE  # annulé
 

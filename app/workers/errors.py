@@ -20,6 +20,10 @@ class Stage(Enum):
 class NoMatchingFileError(FileNotFoundError):
     """Aucun fichier du dossier source ne correspond au filtre."""
 
+    def __init__(self, pattern: str):
+        super().__init__(f"No file matching {pattern!r}")
+        self.pattern = pattern
+
 
 class IntegrityMismatchError(Exception):
     """Le fichier relu à destination diffère de l'original."""
@@ -47,7 +51,8 @@ def explain(exc: Exception, stage: Stage, server_name: str) -> Explanation:
             f"« {server_name} » a refusé les identifiants. Vérifie-les dans « Emplacements ».", False
         )
     if isinstance(exc, NoMatchingFileError):
-        return Explanation(f"Le fichier attendu n'est pas sur « {server_name} ».", False)
+        missing = "Aucun fichier n'est" if exc.pattern == "*" else f"« {exc.pattern} » n'est pas"
+        return Explanation(f"{missing} sur « {server_name} ».", False)
     if isinstance(exc, FileNotFoundError):
         if stage is Stage.DESTINATION:
             return Explanation(f"Le dossier de destination est introuvable sur « {server_name} ».", False)

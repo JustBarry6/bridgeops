@@ -1,6 +1,6 @@
 import posixpath
 import tempfile
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, time
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -12,11 +12,7 @@ from app.models.flow import Flow, FlowDays, FlowTrigger
 from app.models.user import User
 from app.services.connections import default_folder
 from app.services.flows import FlowInput, run_now, save_flow
-from app.services.runs import new_run
-from app.services.transfers import dispatch
 from app.workers.errors import Stage, explain
-
-WAITING_MINUTES = 15
 
 
 def load_example(db: Session, user: User, timezone: str) -> None:
@@ -78,8 +74,4 @@ def load_example(db: Session, user: User, timezone: str) -> None:
     )
 
     run_now(db, sales)
-    now = datetime.now(UTC)
-    waiting = new_run(db, invoices, planned_at=now)
-    waiting.deadline_at = now + timedelta(minutes=WAITING_MINUTES)
-    db.commit()
-    dispatch(db, waiting)
+    run_now(db, invoices)

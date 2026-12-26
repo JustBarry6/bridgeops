@@ -1,6 +1,7 @@
 import logging
 import shutil
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
@@ -14,6 +15,7 @@ from app.models.transfer import Transfer, TransferStatus
 from app.models.user import User
 from app.schemas.transfer import TransferCreate
 from app.services.connections import default_folder, get_owned_connection
+from app.services.runs import MANUAL_WAIT, as_utc
 from app.workers.tasks import execute_transfer
 
 logger = logging.getLogger(__name__)
@@ -119,6 +121,10 @@ def retry_transfer(db: Session, transfer_id: uuid.UUID, user: User) -> Transfer:
     transfer.sent_at = None
     transfer.recovery_count = 0
     transfer.late_alerted_at = None
+    if transfer.flow_id:
+        wait_until = datetime.now(UTC) + MANUAL_WAIT
+        if transfer.deadline_at is None or as_utc(transfer.deadline_at) < wait_until:
+            transfer.deadline_at = wait_until
     transfer.log += "Retry requested by user\n"
     db.commit()
     dispatch(db, transfer)

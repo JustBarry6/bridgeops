@@ -160,7 +160,7 @@ def test_file_still_missing_after_the_deadline_is_a_failure(create, db_session, 
     with patch.object(alerts.settings, "smtp_host", "smtp.example.com"), patch.object(alerts.send_alert, "delay") as alert:
         run = run_worker(run.id)
     assert run.status == TransferStatus.FAILED
-    assert "Le fichier attendu n'est pas sur" in run.error_message
+    assert "n'est pas sur" in run.error_message
     alert.assert_called_once_with(str(run.id), "failed")
 
 
@@ -178,10 +178,29 @@ def test_late_run_is_shown_and_alerts_once(create, db_session, guest_user):
     assert states(db_session, guest_user) == {"A": "late"}
 
 
-def test_manual_run_has_no_deadline(create, guest, db_session):
-    flow = create("A", deadline="23:59")
+def test_manual_run_waits_for_its_file_and_is_never_late(create, guest, db_session, guest_user, storage, run_worker):
+    flow = create("A")
     guest.post(f"/dashboard/flows/{flow.id}/run")
-    assert runs(db_session, flow)[0].deadline_at is None
+    run = runs(db_session, flow)[0]
+    assert run_worker(run.id).status == TransferStatus.WAITING
+
+    run.status = TransferStatus.QUEUED
+    run.deadline_at = datetime.now(UTC) - timedelta(minutes=1)
+    db_session.commit()
+    with patch.object(alerts.settings, "smtp_host", "smtp.example.com"), patch.object(alerts.send_alert, "delay") as alert:
+        alert_late_runs(db_session)
+    alert.assert_not_called()
+    assert states(db_session, guest_user) == {"A": "running"}
+
+
+def test_retry_leaves_time_to_send_the_missing_file(create, guest, db_session, storage, run_worker):
+    flow = create("A")
+    make_due(db_session, flow, timedelta(seconds=1))
+    run = run_worker(runs(db_session, flow)[0].id)
+    assert run.error_message == "« *.csv » n'est pas sur « Serveur de démo »."
+
+    guest.post(f"/dashboard/api/transfers/{run.id}/retry")
+    assert run_worker(run.id).status == TransferStatus.WAITING
 
 
 def test_flows_cannot_wait_for_each_other(create, guest, db_session):
@@ -231,6 +250,9 @@ def test_alert_content():
     message = build_alert(run, "failed", "moi@example.com", "Europe/Paris", ["Stock", "Rapport"])
     assert message["Subject"] == "BridgeOps : « Export Bcc: pirate@example.com » n'est pas arrivé"
     assert message["Bcc"] is None
+    assert b"Subject: BridgeOps : =?utf-8?" in message.as_bytes()
+    assert b"\n " not in message.as_bytes().split(b"\n\n")[0]
+    assert message.as_bytes().isascii()
     assert "Le serveur est éteint." in message.get_content()
     assert "En attente à cause de lui : Stock, Rapport." in message.get_content()
 

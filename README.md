@@ -19,7 +19,7 @@ BridgeOps est un projet personnel. Il n'a pas été utilisé dans cette entrepri
 Prenons une boutique. Chaque matin, les ventes de la veille doivent arriver avant le stock, et le stock avant le rapport de la direction.
 
 - **Planifier.** Un flux part à heure fixe, à la suite d'un autre, ou à la main.
-- **Attendre.** Si le fichier n'est pas encore là, BridgeOps patiente jusqu'à l'heure limite.
+- **Attendre.** Si le fichier n'est pas encore là, BridgeOps patiente jusqu'à l'heure limite, ou 15 minutes pour un flux lancé à la main.
 - **Vérifier.** Il relit chaque fichier à l'arrivée et le compare à l'original.
 - **Bloquer.** Si les ventes n'arrivent pas, le stock et le rapport ne partent pas avec des données incomplètes.
 - **Prévenir.** Un e-mail dit ce qui a échoué, pourquoi, et ce qui attend à cause de lui.
@@ -37,7 +37,7 @@ docker compose up --build --wait
 
 1. Ouvre `http://localhost:8000` et clique sur « Essayer sans compte ».
 2. Clique sur « Charger une journée d'exemple ». Trois flux partent l'un après l'autre, et un quatrième attend une facture.
-3. Dans « Envoi rapide », envoie la facture d'exemple au « Serveur de démo ». Le flux qui l'attendait la trouve tout seul.
+3. Clique sur « Envoyer ce fichier », puis envoie la facture d'exemple au « Serveur de démo ». Le flux qui l'attendait la trouve tout seul.
 
 Pour voir une panne :
 

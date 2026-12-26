@@ -9,6 +9,9 @@ from sqlalchemy.orm import Session
 from app.models.flow import Flow, FlowDays, FlowTrigger
 from app.models.transfer import Transfer, TransferStatus
 
+# Lancé ou relancé à la main, un flux laisse le temps de déposer le fichier attendu.
+MANUAL_WAIT = timedelta(minutes=15)
+
 
 def next_occurrence(after: datetime, at: time, timezone: str, days: FlowDays = FlowDays.EVERY_DAY) -> datetime:
     """Première fois, strictement après `after`, où il est `at` heure locale. En UTC."""
@@ -28,9 +31,11 @@ def as_utc(value: datetime) -> datetime:
 
 def new_run(db: Session, flow: Flow, planned_at: datetime | None, parent: Transfer | None = None) -> Transfer:
     """`planned_at` est l'heure prévue du début de la chaîne. Un lancement manuel
-    n'en a pas : il n'est donc jamais en retard et n'attend pas de fichier."""
+    n'en a pas : il n'est jamais en retard, et attend son fichier quelques minutes."""
     deadline_at = None
-    if planned_at and flow.deadline:
+    if planned_at is None:
+        deadline_at = datetime.now(UTC) + MANUAL_WAIT
+    elif flow.deadline:
         deadline_at = next_occurrence(as_utc(planned_at), flow.deadline, flow.timezone)
     run = Transfer(
         name=flow.name,

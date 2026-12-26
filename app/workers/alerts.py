@@ -2,6 +2,7 @@ import smtplib
 import ssl
 import uuid
 from datetime import UTC
+from email import policy
 from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 
@@ -52,11 +53,12 @@ def build_alert(run: Transfer, kind: str, recipient: str, timezone: str, blocked
         lines.append(f"En attente à cause de lui : {', '.join(blocked)}.")
     lines.append(f"Voir le détail et réessayer : {settings.public_url}/dashboard/transfers/{run.id}")
 
-    message = EmailMessage()
+    # Un objet coupé sur deux lignes s'affiche avec un espace en trop dans certaines messageries.
+    message = EmailMessage(policy=policy.default.clone(max_line_length=998))
     message["Subject"] = f"BridgeOps : {subject}"
     message["From"] = settings.alert_sender
     message["To"] = recipient
-    message.set_content("\n\n".join(lines) + "\n")
+    message.set_content("\n\n".join(lines) + "\n", cte="quoted-printable")
     return message
 
 

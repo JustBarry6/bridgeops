@@ -44,6 +44,11 @@ function boardRow(row, onChange) {
   if (row.state === 'failed') {
     actions.append(actionButton('Réessayer', `/dashboard/api/transfers/${run.id}/retry`, onChange));
   } else if (row.state === 'waiting') {
+    if (row.accepts_quick_send) {
+      const send = element('a', 'btn', 'Envoyer ce fichier');
+      send.href = '/dashboard/send';
+      actions.append(send);
+    }
     actions.append(actionButton('Ne plus attendre', `/dashboard/api/transfers/${run.id}/cancel`, onChange));
   } else if (['planned', 'idle', 'arrived'].includes(row.state)) {
     actions.append(actionButton('Lancer maintenant', `/dashboard/flows/${row.id}/run`, onChange));

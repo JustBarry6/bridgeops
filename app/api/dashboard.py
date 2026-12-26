@@ -39,6 +39,8 @@ def serialize_transfer(transfer: Transfer, names: dict[uuid.UUID, str]) -> dict:
         "id": str(transfer.id),
         "name": transfer.name or PurePosixPath(transfer.source).name or transfer.source,
         "recipient": names.get(transfer.destination_connection_id, "Emplacement supprimé"),
+        "source": names.get(transfer.source_connection_id, "BridgeOps"),
+        "file_pattern": transfer.file_pattern,
         "file_size": transfer.file_size,
         "status": transfer.status.value,
         "error_message": transfer.error_message,

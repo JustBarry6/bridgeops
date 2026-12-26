@@ -173,6 +173,7 @@ def alert_late_runs(db: Session) -> None:
         db.query(Transfer)
         .filter(
             Transfer.status.in_([TransferStatus.QUEUED, TransferStatus.RUNNING]),
+            Transfer.planned_at.is_not(None),
             Transfer.deadline_at < now,
             Transfer.late_alerted_at.is_(None),
         )
