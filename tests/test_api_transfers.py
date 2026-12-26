@@ -47,11 +47,9 @@ def test_create_transfer_rejects_connection_not_owned(authenticated_client):
     assert response.status_code == 404
 
 
-@patch("app.api.dashboard.list_azure_files", return_value=["demo-transfer_test.txt"])
 @patch("app.services.transfers.execute_transfer")
-def test_transfer_detail_shows_before_after_snapshot(
+def test_transfer_detail_shows_source_and_destination(
     mock_execute_transfer,
-    _mock_azure_files,
     authenticated_client,
 ):
     mock_execute_transfer.delay.return_value.id = "fake-task-id"
@@ -70,9 +68,7 @@ def test_transfer_detail_shows_before_after_snapshot(
 
     assert response.status_code == 200
     body = response.text
-    assert "Source" in body
-    assert "Destination" in body
-    assert "test.txt" in body
+    assert "De sample-files/test.txt vers transfers" in body
     mock_execute_transfer.delay.assert_called_once_with(transfer_id)
 
 

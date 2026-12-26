@@ -1,27 +1,22 @@
 {% extends "base.html" %}
 {% block title %}Connexion — BridgeOps{% endblock %}
 {% block body %}
-<div class="auth-page">
-  <div class="auth-card">
-    <h1>BridgeOps</h1>
-    <p class="tagline">Cloud File Orchestrator</p>
-    {% if error %}
-    <div class="error-message">Email ou mot de passe incorrect.</div>
-    {% endif %}
-    <form method="post" action="/dashboard/login">
-      <div class="field">
-        <label for="email">Email</label>
-        <input type="email" id="email" name="email" required autofocus>
-      </div>
-      <div class="field">
-        <label for="password">Mot de passe</label>
-        <input type="password" id="password" name="password" required>
-      </div>
-      <button type="submit" class="btn">Se connecter</button>
-    </form>
-    <p class="auth-footer">
-      Pas encore de compte ? <a href="/dashboard/register">Créer un compte</a>
-    </p>
-  </div>
-</div>
+<main class="auth">
+  <p class="brand">BridgeOps</p>
+  <h1>Tes fichiers arrivent, ou tu sais pourquoi.</h1>
+  {% if guest_allowed %}
+  <form method="post" action="/dashboard/guest">
+    <button type="submit" class="btn btn-large">Essayer sans compte</button>
+  </form>
+  <p class="muted">Deux destinataires de démo t'attendent, rien à configurer.</p>
+  {% endif %}
+  <form method="post" action="/dashboard/login" class="panel fields">
+    <h2 class="field-full">Se connecter</h2>
+    {% if error %}<p class="error-message field-full" role="alert">Email ou mot de passe incorrect.</p>{% endif %}
+    <div class="field field-full"><label for="email">Email</label><input type="email" id="email" name="email" autocomplete="email" required></div>
+    <div class="field field-full"><label for="password">Mot de passe</label><input type="password" id="password" name="password" autocomplete="current-password" required></div>
+    <button type="submit" class="btn btn-quiet">Se connecter</button>
+    {% if guest_allowed %}<a href="/dashboard/register">Créer un compte</a>{% endif %}
+  </form>
+</main>
 {% endblock %}

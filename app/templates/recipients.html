@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Destinataires — BridgeOps{% endblock %}
+{% block main %}
+<h1>Destinataires</h1>
+{% if error == "connection_in_use" %}
+<p class="error-message" role="alert">Ce destinataire a déjà servi pour un envoi. Il est gardé pour l'historique.</p>
+{% endif %}
+
+<ul class="rows">
+  {% for connection in connections %}
+  <li class="panel row">
+    <span>
+      <strong>{{ connection.name }}</strong>
+      <span class="muted">{% if connection.type.value == "sftp" %}Serveur SFTP{% else %}Azure Blob Storage{% endif %}{% if connection.is_demo %}, démo{% elif connection.default_path %}, {{ connection.default_path }}{% endif %}</span>
+    </span>
+    <span class="row-actions">
+      {% if not connection.is_demo %}<a class="btn btn-quiet" href="/dashboard/connections/{{ connection.id }}/edit">Modifier</a>{% endif %}
+      <form action="/dashboard/connections/{{ connection.id }}/delete" method="post">
+        <button type="submit" class="btn btn-quiet btn-danger">Supprimer</button>
+      </form>
+    </span>
+  </li>
+  {% else %}
+  <li class="muted">Aucun destinataire pour le moment.</li>
+  {% endfor %}
+</ul>
+
+<h2>Ajouter un destinataire</h2>
+<form action="/dashboard/connections" method="post" class="panel fields" id="recipient-form">
+  <div class="field"><label for="name">Nom</label><input id="name" name="name" placeholder="Comptabilité" required></div>
+  <div class="field">
+    <label for="type">Type</label>
+    <select id="type" name="type">
+      <option value="sftp">Serveur SFTP</option>
+      <option value="azure_blob">Azure Blob Storage</option>
+    </select>
+  </div>
+  <fieldset class="fields" data-type="sftp">
+    <div class="field"><label for="sftp_host">Adresse du serveur</label><input id="sftp_host" name="sftp_host" placeholder="sftp.exemple.fr" required></div>
+    <div class="field"><label for="sftp_port">Port</label><input id="sftp_port" name="sftp_port" type="number" min="1" max="65535" value="22" required></div>
+    <div class="field"><label for="sftp_user">Utilisateur</label><input id="sftp_user" name="sftp_user" autocomplete="off" required></div>
+    <div class="field"><label for="sftp_pass">Mot de passe</label><input id="sftp_pass" name="sftp_pass" type="password" autocomplete="new-password" required></div>
+    <div class="field"><label for="sftp_path">Dossier où ranger les fichiers</label><input id="sftp_path" name="default_path" placeholder="depot"></div>
+  </fieldset>
+  <fieldset class="fields" data-type="azure_blob" disabled hidden>
+    <div class="field field-full"><label for="azure_conn_string">Chaîne de connexion</label><input id="azure_conn_string" name="azure_conn_string" type="password" autocomplete="off" required></div>
+    <div class="field"><label for="azure_path">Conteneur</label><input id="azure_path" name="default_path" placeholder="bridgeops"></div>
+  </fieldset>
+  <button type="submit" class="btn">Ajouter</button>
+</form>
+<script>
+  const type = document.querySelector('#type');
+  const showFields = () => document.querySelectorAll('[data-type]').forEach((group) => {
+    group.hidden = group.disabled = group.dataset.type !== type.value;
+  });
+  type.addEventListener('change', showFields);
+  showFields();
+</script>
+{% endblock %}

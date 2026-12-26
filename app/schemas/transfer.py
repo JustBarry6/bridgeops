@@ -39,6 +39,9 @@ class TransferOut(BaseModel):
     scheduled_at: datetime | None = None
     status: TransferStatus
     retry_count: int
+    sent_at: datetime | None = None
+    verified_at: datetime | None = None
+    error_message: str | None = None
     log: str
     created_at: datetime
     updated_at: datetime

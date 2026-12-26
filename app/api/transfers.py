@@ -9,7 +9,7 @@ from app.core.database import get_db
 from app.models.transfer import Transfer, TransferStatus
 from app.models.user import User
 from app.schemas.transfer import TransferCreate, TransferOut
-from app.services.transfers import create_transfer_for_user
+from app.services.transfers import create_transfer_for_user, retry_transfer
 from app.workers.celery_app import celery_app
 
 router = APIRouter(prefix="/transfers", tags=["transfers"])
@@ -76,3 +76,12 @@ def cancel_transfer(
     db.commit()
     db.refresh(transfer)
     return transfer
+
+
+@router.post("/{transfer_id}/retry", response_model=TransferOut)
+def retry_failed_transfer(
+    transfer_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: User = Depends(get_current_user),
+):
+    return retry_transfer(db, transfer_id, current_user)

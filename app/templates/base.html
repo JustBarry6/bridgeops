@@ -4,9 +4,23 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}BridgeOps{% endblock %}</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=3">
 </head>
 <body>
-  {% block body %}{% endblock %}
+  {% block body %}
+  <header class="topbar">
+    <a class="brand" href="/dashboard">BridgeOps</a>
+    <nav aria-label="Navigation principale">
+      <a href="/dashboard" {% if page == "home" %}aria-current="page"{% endif %}>Envoyer</a>
+      <a href="/dashboard/recipients" {% if page == "recipients" %}aria-current="page"{% endif %}>Destinataires</a>
+      <a href="/dashboard/advanced" {% if page == "advanced" %}aria-current="page"{% endif %}>Avancé</a>
+    </nav>
+    <form method="post" action="/dashboard/logout" class="session">
+      <span class="session-name">{% if user.email.endswith("@bridgeops.invalid") %}Invité{% else %}{{ user.email }}{% endif %}</span>
+      <button type="submit" class="btn btn-quiet">Quitter</button>
+    </form>
+  </header>
+  <main>{% block main %}{% endblock %}</main>
+  {% endblock %}
 </body>
 </html>

@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, Text
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, Text
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 
@@ -27,6 +27,9 @@ class Transfer(Base):
     source_connection_id = Column(UUID(as_uuid=True), ForeignKey("connections.id"), nullable=True)
     destination_connection_id = Column(UUID(as_uuid=True), ForeignKey("connections.id"), nullable=True)
     source = Column(Text, nullable=False)
+    # Fichier déposé depuis le navigateur : source est alors un chemin de uploads_dir.
+    is_upload = Column(Boolean, nullable=False, default=False, server_default="false")
+    file_size = Column(BigInteger, nullable=True)
     file_pattern = Column(Text, nullable=True)
     destination = Column(Text, nullable=False)
     scheduled_at = Column(DateTime, nullable=True)
@@ -39,6 +42,11 @@ class Transfer(Base):
     retry_count = Column(Integer, default=0)
     heartbeat_at = Column(DateTime, nullable=True)
     recovery_count = Column(Integer, nullable=False, default=0, server_default="0")
+    sent_at = Column(DateTime, nullable=True)
+    verified_at = Column(DateTime, nullable=True)
+    next_attempt_at = Column(DateTime, nullable=True)
+    # Explication de l'échec destinée à l'utilisateur ; le détail technique va dans log.
+    error_message = Column(Text, nullable=True)
     priority = Column(Integer, default=0)
     log = Column(Text, default="")
     created_at = Column(DateTime, default=lambda: datetime.now(UTC))

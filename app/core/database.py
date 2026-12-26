@@ -10,25 +10,37 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
+# Colonnes ajoutées après la première version, pour les bases déjà créées.
+ADDED_COLUMNS = {
+    "users": {"demo_recipients_added": "BOOLEAN NOT NULL DEFAULT FALSE"},
+    "connections": {
+        "default_path": "TEXT",
+        "is_demo": "BOOLEAN NOT NULL DEFAULT FALSE",
+    },
+    "transfers": {
+        "file_pattern": "TEXT",
+        "scheduled_at": "TIMESTAMP",
+        "celery_task_id": "TEXT",
+        "heartbeat_at": "TIMESTAMP",
+        "recovery_count": "INTEGER NOT NULL DEFAULT 0",
+        "is_upload": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "file_size": "BIGINT",
+        "sent_at": "TIMESTAMP",
+        "verified_at": "TIMESTAMP",
+        "next_attempt_at": "TIMESTAMP",
+        "error_message": "TEXT",
+    },
+}
+
+
 def ensure_legacy_schema_compatibility() -> None:
     with engine.begin() as connection:
-        inspector = inspect(connection)
-        if "transfers" not in inspector.get_table_names():
-            return
-
-        columns = {column["name"] for column in inspector.get_columns("transfers")}
-        if "file_pattern" not in columns:
-            connection.execute(text("ALTER TABLE transfers ADD COLUMN file_pattern TEXT"))
-        if "scheduled_at" not in columns:
-            connection.execute(text("ALTER TABLE transfers ADD COLUMN scheduled_at TIMESTAMP"))
-        if "celery_task_id" not in columns:
-            connection.execute(text("ALTER TABLE transfers ADD COLUMN celery_task_id TEXT"))
-        if "heartbeat_at" not in columns:
-            connection.execute(text("ALTER TABLE transfers ADD COLUMN heartbeat_at TIMESTAMP"))
-        if "recovery_count" not in columns:
-            connection.execute(
-                text("ALTER TABLE transfers ADD COLUMN recovery_count INTEGER NOT NULL DEFAULT 0")
-            )
+        tables = inspect(connection).get_table_names()
+        for table, columns in ADDED_COLUMNS.items():
+            if table not in tables:
+                continue
+            for name, definition in columns.items():
+                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {definition}"))
 
         if engine.dialect.name == "postgresql":
             enum_types = connection.execute(

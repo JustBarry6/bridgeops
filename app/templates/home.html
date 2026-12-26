@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Envoyer un fichier — BridgeOps{% endblock %}
+{% block main %}
+<h1>Envoyer un fichier</h1>
+
+<form id="send-form" class="panel">
+  <label id="dropzone" class="dropzone" for="file">
+    <input type="file" id="file" name="file" class="visually-hidden">
+    <span id="drop-title" class="drop-title">Dépose un fichier ici</span>
+    <span id="drop-help" class="muted">ou clique pour le choisir, {{ max_upload_mb }} Mo au maximum</span>
+  </label>
+  <button type="button" id="sample-file" class="link-button">Pas de fichier sous la main ? Utiliser un exemple</button>
+
+  <fieldset class="recipients">
+    <legend>À qui ?</legend>
+    {% for connection in connections %}
+    <label class="recipient">
+      <input type="radio" name="connection_id" value="{{ connection.id }}" {% if loop.first %}checked{% endif %}>
+      <span>
+        <strong>{{ connection.name }}</strong>
+        <span class="muted">{% if connection.type.value == "sftp" %}Serveur SFTP{% else %}Azure Blob Storage{% endif %}{% if connection.is_demo %}, prêt à l'emploi{% endif %}</span>
+      </span>
+    </label>
+    {% else %}
+    <p class="muted">Tu n'as pas encore de destinataire. <a href="/dashboard/recipients">En ajouter un</a></p>
+    {% endfor %}
+  </fieldset>
+
+  <p id="send-error" class="error-message" role="alert" hidden></p>
+  <button type="submit" class="btn btn-large" id="send-button" {% if not connections %}disabled{% endif %}>Envoyer</button>
+</form>
+
+<section aria-labelledby="transfers-title">
+  <h2 id="transfers-title">Mes envois</h2>
+  <div id="transfers" aria-live="polite"></div>
+  <div class="pagination" id="pagination" hidden>
+    <button type="button" class="btn btn-quiet" id="previous">Précédents</button>
+    <span id="page-info" class="muted"></span>
+    <button type="button" class="btn btn-quiet" id="next">Suivants</button>
+  </div>
+</section>
+
+<script src="/static/transfers.js?v=1"></script>
+<script src="/static/home.js?v=1"></script>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Envoi avancé — BridgeOps{% endblock %}
+{% block main %}
+<h1>Envoi avancé</h1>
+<p class="muted">Pour envoyer un fichier déjà présent sur un serveur, plusieurs fichiers à la fois, ou à une date précise.</p>
+
+<form id="advanced-form" class="panel fields">
+  <div class="field"><label for="name">Nom de l'envoi</label><input id="name" name="name"></div>
+  <div class="field"><label for="scheduled_at_local">Date d'envoi (facultatif)</label><input type="datetime-local" id="scheduled_at_local"></div>
+  <div class="field">
+    <label for="source_connection_id">Prendre sur</label>
+    <select id="source_connection_id" name="source_connection_id">
+      <option value="">Le serveur BridgeOps (dossier {{ local_source_root }})</option>
+      {% for connection in connections %}<option value="{{ connection.id }}">{{ connection.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field"><label for="source">Fichier, ou dossier si tu utilises un filtre</label><input id="source" name="source" placeholder="sample-files/test.txt" required></div>
+  <div class="field"><label for="file_pattern">Filtre (facultatif)</label><input id="file_pattern" name="file_pattern" placeholder="*.csv"></div>
+  <div class="field">
+    <label for="destination_connection_id">Envoyer à</label>
+    <select id="destination_connection_id" name="destination_connection_id">
+      <option value="">Azure par défaut</option>
+      {% for connection in connections %}<option value="{{ connection.id }}">{{ connection.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field field-full"><label for="destination">Destination : conteneur Azure, ou chemin SFTP (avec le nom du fichier s'il n'y a pas de filtre)</label><input id="destination" name="destination" required></div>
+  <p id="advanced-error" class="error-message field-full" role="alert" hidden></p>
+  <button type="submit" class="btn">Lancer</button>
+</form>
+<script src="/static/transfers.js?v=1"></script>
+<script>
+  const form = document.querySelector('#advanced-form');
+  const error = document.querySelector('#advanced-error');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    error.hidden = true;
+    const data = new FormData(form);
+    const date = document.querySelector('#scheduled_at_local').value;
+    if (date) data.set('scheduled_at', new Date(date).toISOString());
+    try {
+      await request('/dashboard/transfers', { method: 'POST', body: data });
+      window.location.assign('/dashboard');
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+    }
+  });
+</script>
+{% endblock %}

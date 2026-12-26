@@ -8,7 +8,9 @@ BridgeOps est un petit projet personnel pour orchestrer des transferts de fichie
 
 ## Ce que fait le projet
 
-- crée un transfert à partir d’une source et d’une destination
+- envoie un fichier déposé dans le navigateur, ou déjà présent sur un serveur
+- vérifie à l’arrivée que le fichier est identique à l’original
+- explique un échec en français et permet de réessayer
 - lance l’exécution en asynchrone via Redis + Celery
 - enregistre un log par tentative
 - retente automatiquement en cas d’échec
@@ -57,23 +59,25 @@ Azurite et le serveur SFTP de test servent à bosser localement sans dépendre d
 
 Pendant un transfert, le worker enregistre un signal en base toutes les 10 secondes. Celery Beat vérifie toutes les 30 secondes les transferts en cours et relance ceux dont le signal a plus de 60 secondes, trois fois au maximum.
 
-## Lancer le projet
+## Essayer
+
+Il faut seulement Docker Desktop. Il n’y a rien à configurer.
 
 ```bash
-cp .env.example .env
-docker compose build
-docker compose run --rm --no-deps api python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+docker compose up --build --wait
 ```
 
-Copie la clé affichée dans `FERNET_KEY`, dans le fichier `.env`. Sans elle, l’enregistrement d’une connexion échoue. Ensuite :
+1. Ouvre `http://localhost:8000` et clique sur « Essayer sans compte ».
+2. Dépose un fichier, ou prends l’exemple proposé, puis clique sur « Envoyer ».
+3. Suis les trois étapes : Reçu, Envoyé, Vérifié. BridgeOps relit le fichier à l’arrivée et compare son empreinte SHA-256 à l’original.
 
-```bash
-docker compose up
-```
+Pour voir BridgeOps se rattraper, coupe le serveur de démo avec `docker compose stop sftp-test`, envoie un fichier au « Serveur de démo », puis relance-le avec `docker compose start sftp-test`. BridgeOps réessaie pendant environ 35 secondes. Passé ce délai, l’envoi échoue et un bouton « Réessayer » apparaît.
 
-Les fichiers à envoyer depuis le serveur doivent se trouver dans le dossier `LOCAL_SOURCE_ROOT` (`sample-files` par défaut).
+Les réglages facultatifs sont décrits dans `.env.example`. Les secrets sont générés dans `data/` au premier démarrage : si tu perds ce dossier, il faudra enregistrer à nouveau tes destinataires.
 
-L’API est disponible sur `http://localhost:8000`, et Swagger sur `http://localhost:8000/docs`.
+Un fichier déposé est effacé de BridgeOps dès qu’il est arrivé. En cas d’échec, il est gardé pour pouvoir réessayer.
+
+La documentation de l’API est sur `http://localhost:8000/docs`.
 
 ## Tests
 

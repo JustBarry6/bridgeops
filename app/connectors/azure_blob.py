@@ -12,6 +12,10 @@ def _get_blob_service_client(connection_string: str) -> BlobServiceClient:
     return BlobServiceClient.from_connection_string(
         connection_string,
         api_version=AZURITE_COMPATIBLE_API_VERSION,
+        # Les nouvelles tentatives sont gérées par le worker, qui les rend visibles.
+        retry_total=1,
+        connection_timeout=10,
+        read_timeout=30,
     )
 
 
@@ -81,3 +85,12 @@ def list_files(
     container_client = client.get_container_client(container_name)
 
     return [blob.name for blob in container_client.list_blobs(name_starts_with=prefix or None)]
+
+
+def file_sha256(container_name: str, blob_name: str, connection_string: str | None = None) -> str:
+    """Relit le blob pour calculer son empreinte."""
+    client = _get_blob_service_client(connection_string or settings.azure_storage_connection_string)
+    digest = hashlib.sha256()
+    for chunk in client.get_blob_client(container_name, blob_name).download_blob().chunks():
+        digest.update(chunk)
+    return digest.hexdigest()

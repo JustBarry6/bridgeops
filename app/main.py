@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.auth import router as auth_router
@@ -19,6 +20,11 @@ app.include_router(auth_router)
 app.include_router(transfers_router)
 app.include_router(connections_router)
 app.include_router(dashboard_router)
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/dashboard")
 
 
 @app.get("/health")

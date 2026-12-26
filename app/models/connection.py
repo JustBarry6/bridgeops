@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Column, DateTime, ForeignKey, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Text
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 
@@ -26,6 +26,9 @@ class Connection(Base):
     # JSON chiffré : {host, port, username, password|private_key} pour SFTP,
     # {connection_string} pour Azure Blob.
     encrypted_credentials = Column(Text, nullable=False)
+    # Où ranger les fichiers envoyés : dossier SFTP ou conteneur Azure.
+    default_path = Column(Text, nullable=True)
+    is_demo = Column(Boolean, nullable=False, default=False, server_default="false")
     created_at = Column(DateTime, default=lambda: datetime.now(UTC))
 
     owner_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)

@@ -1,24 +1,28 @@
-import fnmatch
 import json
-import logging
+import secrets
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import PurePosixPath
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
-from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.connectors.azure_blob import list_files as list_azure_files
-from app.connectors.sftp import list_files as list_sftp_files
 from app.core.config import settings
 from app.core.crypto import decrypt, encrypt
 from app.core.database import get_db
-from app.core.paths import resolve_local_source
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -29,11 +33,17 @@ from app.models.connection import Connection, ConnectionType
 from app.models.transfer import Transfer, TransferStatus
 from app.models.user import User
 from app.schemas.transfer import TransferCreate
-from app.services.connections import get_owned_connection, validate_credentials
-from app.services.transfers import create_transfer_for_user
+from app.services.connections import (
+    add_demo_recipients,
+    get_owned_connection,
+    validate_credentials,
+)
+from app.services.transfers import (
+    create_transfer_for_user,
+    retry_transfer,
+    send_uploaded_file,
+)
 from app.workers.celery_app import celery_app
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 templates = Jinja2Templates(directory="app/templates")
@@ -58,162 +68,75 @@ def _decrypt_credentials(connection: Connection) -> dict[str, str]:
     return json.loads(decrypt(connection.encrypted_credentials))
 
 
-def _local_source_items(source: str, file_pattern: str | None) -> list[str]:
-    path = resolve_local_source(source)
-    if path.is_dir():
-        files = [item.name for item in sorted(path.iterdir()) if item.is_file()]
-        if file_pattern:
-            return [name for name in files if fnmatch.fnmatch(name, file_pattern)]
-        return files
-
-    if path.exists():
-        return [path.name]
-
-    return []
+def _iso(value: datetime | None) -> str | None:
+    # Les dates sont stockées en UTC sans fuseau : on le précise pour le navigateur.
+    return value.replace(tzinfo=UTC).isoformat() if value else None
 
 
-def _source_items(transfer: Transfer, connection: Connection | None) -> list[str]:
-    if connection is None:
-        return _local_source_items(transfer.source, transfer.file_pattern)
-
-    credentials = _decrypt_credentials(connection)
-
-    if connection.type == ConnectionType.SFTP:
-        if not transfer.file_pattern:
-            return [Path(transfer.source).name or transfer.source]
-
-        remote_dir = transfer.source.rstrip("/") or "."
-        files = list_sftp_files(
-            remote_dir=remote_dir,
-            host=credentials["host"],
-            port=int(credentials["port"]),
-            username=credentials["username"],
-            password=credentials.get("password"),
-            private_key=credentials.get("private_key"),
-        )
-        return [name for name in sorted(files) if fnmatch.fnmatch(name, transfer.file_pattern)]
-
-    container_name, _, prefix = transfer.source.partition("/")
-    if not transfer.file_pattern:
-        return [prefix.rsplit("/", 1)[-1] if prefix else transfer.source]
-
-    blob_names = list_azure_files(
-        container_name=container_name,
-        prefix=prefix,
-        connection_string=credentials["connection_string"],
-    )
-    items: list[str] = []
-    for blob_name in blob_names:
-        relative_name = blob_name[len(prefix):].lstrip("/") if prefix else blob_name
-        if fnmatch.fnmatch(relative_name, transfer.file_pattern):
-            items.append(relative_name)
-    return sorted(items)
-
-
-def _destination_items(transfer: Transfer, connection: Connection | None, source_items: list[str]) -> list[str]:
-    if connection is None:
-        blob_names = list_azure_files(
-            container_name=transfer.destination,
-            connection_string=settings.azure_storage_connection_string,
-        )
-        prefix = f"{transfer.id}_"
-        return sorted(
-            blob_name[len(prefix):]
-            for blob_name in blob_names
-            if blob_name.startswith(prefix)
-        )
-
-    credentials = _decrypt_credentials(connection)
-
-    if connection.type == ConnectionType.SFTP:
-        if not transfer.file_pattern:
-            return [transfer.destination]
-
-        remote_dir = transfer.destination.rstrip("/") or "."
-        files = list_sftp_files(
-            remote_dir=remote_dir,
-            host=credentials["host"],
-            port=int(credentials["port"]),
-            username=credentials["username"],
-            password=credentials.get("password"),
-            private_key=credentials.get("private_key"),
-        )
-        if source_items:
-            return sorted(name for name in files if name in source_items)
-        return sorted(files)
-
-    blob_names = list_azure_files(
-        container_name=transfer.destination,
-        connection_string=credentials["connection_string"],
-    )
-    prefix = f"{transfer.id}_"
-    return sorted(
-        blob_name[len(prefix):]
-        for blob_name in blob_names
-        if blob_name.startswith(prefix)
-    )
-
-
-def _build_transfer_snapshot(transfer: Transfer, db: Session) -> dict:
-    source_connection = get_owned_connection(db, transfer.source_connection_id, transfer.owner_id)
-    destination_connection = get_owned_connection(db, transfer.destination_connection_id, transfer.owner_id)
-
-    source_items = _source_items(transfer, source_connection)
-    destination_items = _destination_items(transfer, destination_connection, source_items)
-
-    return {
-        "source_connection": source_connection,
-        "destination_connection": destination_connection,
-        "source_items": source_items,
-        "destination_items": destination_items,
-        "matched_items": sorted(set(source_items) & set(destination_items)),
-    }
-
-
-def _serialize_connection(connection: Connection) -> dict:
-    return {
-        "id": str(connection.id),
-        "name": connection.name,
-        "type": connection.type.value,
-        "created_at": connection.created_at.isoformat() if connection.created_at else None,
-    }
-
-
-def _serialize_transfer(transfer: Transfer, db: Session) -> dict:
-    # Resolve connection names for a more readable "source -> destination" label in the UI
-    source_conn_name = None
-    dest_conn_name = None
-    if transfer.source_connection_id:
-        sc = db.query(Connection).filter(Connection.id == transfer.source_connection_id).first()
-        source_conn_name = sc.name if sc else None
-    if transfer.destination_connection_id:
-        dc = db.query(Connection).filter(Connection.id == transfer.destination_connection_id).first()
-        dest_conn_name = dc.name if dc else None
-
+def _serialize_transfer(transfer: Transfer, connection_names: dict[uuid.UUID, str]) -> dict:
     return {
         "id": str(transfer.id),
-        "name": transfer.name,
-        "source": transfer.source,
-        "destination": transfer.destination,
-        "source_connection_name": source_conn_name,
-        "destination_connection_name": dest_conn_name,
-        "scheduled_at": transfer.scheduled_at.isoformat() if transfer.scheduled_at else None,
+        "name": transfer.name or PurePosixPath(transfer.source).name or transfer.source,
+        "recipient": connection_names.get(transfer.destination_connection_id, "Azure par défaut"),
+        "file_size": transfer.file_size,
         "status": transfer.status.value,
-        "retry_count": transfer.retry_count,
-        "created_at": transfer.created_at.isoformat() if transfer.created_at else None,
+        "attempt": (transfer.retry_count or 0) + 1,
+        "error_message": transfer.error_message,
+        "created_at": _iso(transfer.created_at),
+        "scheduled_at": _iso(transfer.scheduled_at),
+        "sent_at": _iso(transfer.sent_at),
+        "verified_at": _iso(transfer.verified_at),
+        "next_attempt_at": _iso(transfer.next_attempt_at),
     }
+
+
+def _connection_names(db: Session, owner_id: uuid.UUID) -> dict[uuid.UUID, str]:
+    return {
+        row.id: row.name
+        for row in db.query(Connection.id, Connection.name).filter(Connection.owner_id == owner_id)
+    }
+
+
+def _list_connections(db: Session, owner_id: uuid.UUID) -> list[Connection]:
+    return (
+        db.query(Connection)
+        .filter(Connection.owner_id == owner_id)
+        .order_by(Connection.is_demo.desc(), Connection.created_at)
+        .all()
+    )
+
+
+def _get_owned_transfer(db: Session, transfer_id: uuid.UUID, user: User) -> Transfer:
+    transfer = (
+        db.query(Transfer).filter(Transfer.id == transfer_id, Transfer.owner_id == user.id).first()
+    )
+    if transfer is None:
+        raise HTTPException(404, "Transfer not found")
+    return transfer
+
+
+def _start_session(user: User) -> RedirectResponse:
+    response = RedirectResponse(url="/dashboard", status_code=303)
+    response.set_cookie(
+        key="access_token",
+        value=create_access_token(subject=user.email),
+        httponly=True,
+        samesite="lax",
+        max_age=60 * 60 * 24,
+    )
+    return response
 
 
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, error: str | None = None):
-    return templates.TemplateResponse(request=request, name="login.html", context={"request": request, "error": error})
+    return templates.TemplateResponse(request=request, name="login.html", context={"error": error, "guest_allowed": settings.allow_public_registration})
 
 
 @router.get("/register", response_class=HTMLResponse)
 def register_page(request: Request, error: str | None = None):
     if not settings.allow_public_registration:
         return RedirectResponse(url="/dashboard/login", status_code=303)
-    return templates.TemplateResponse(request=request, name="register.html", context={"request": request, "error": error})
+    return templates.TemplateResponse(request=request, name="register.html", context={"error": error, "guest_allowed": settings.allow_public_registration})
 
 
 @router.post("/register")
@@ -234,12 +157,22 @@ def register_submit(
     db.commit()
     db.refresh(user)
 
-    token = create_access_token(subject=user.email)
-    response = RedirectResponse(url="/dashboard", status_code=303)
-    response.set_cookie(
-        key="access_token", value=token, httponly=True, samesite="lax", max_age=60 * 60 * 24,
+    return _start_session(user)
+
+
+@router.post("/guest")
+def guest_submit(db: Session = Depends(get_db)):
+    """Ouvre un compte invité jetable, pour essayer sans rien remplir."""
+    if not settings.allow_public_registration:
+        raise HTTPException(403, "Inscription désactivée.")
+
+    user = User(
+        email=f"invite-{uuid.uuid4().hex[:12]}@bridgeops.invalid",
+        hashed_password=hash_password(secrets.token_urlsafe(32)),
     )
-    return response
+    db.add(user)
+    db.commit()
+    return _start_session(user)
 
 
 @router.post("/login")
@@ -248,12 +181,7 @@ def login_submit(email: str = Form(...), password: str = Form(...), db: Session 
     if not user or not verify_password(password, user.hashed_password):
         return RedirectResponse(url="/dashboard/login?error=1", status_code=303)
 
-    token = create_access_token(subject=user.email)
-    response = RedirectResponse(url="/dashboard", status_code=303)
-    response.set_cookie(
-        key="access_token", value=token, httponly=True, samesite="lax", max_age=60 * 60 * 24,
-    )
-    return response
+    return _start_session(user)
 
 
 @router.post("/logout")
@@ -269,12 +197,51 @@ def dashboard_home(request: Request, db: Session = Depends(get_db)):
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
-    connections = db.query(Connection).filter(Connection.owner_id == current_user.id).all()
+    add_demo_recipients(db, current_user)
     return templates.TemplateResponse(
-        request=request, name="dashboard.html",
+        request=request,
+        name="home.html",
         context={
-            "request": request, "user": current_user, "connections": connections,
+            "user": current_user,
+            "page": "home",
+            "connections": _list_connections(db, current_user.id),
+            "max_upload_mb": settings.max_upload_mb,
+        },
+    )
+
+
+@router.get("/recipients", response_class=HTMLResponse)
+def recipients_page(request: Request, db: Session = Depends(get_db)):
+    current_user = _get_dashboard_user(request, db)
+    if not current_user:
+        return RedirectResponse(url="/dashboard/login", status_code=303)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="recipients.html",
+        context={
+            "user": current_user,
+            "page": "recipients",
+            "connections": _list_connections(db, current_user.id),
             "error": request.query_params.get("error"),
+        },
+    )
+
+
+@router.get("/advanced", response_class=HTMLResponse)
+def advanced_page(request: Request, db: Session = Depends(get_db)):
+    current_user = _get_dashboard_user(request, db)
+    if not current_user:
+        return RedirectResponse(url="/dashboard/login", status_code=303)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="advanced.html",
+        context={
+            "user": current_user,
+            "page": "advanced",
+            "connections": _list_connections(db, current_user.id),
+            "local_source_root": settings.local_source_root,
         },
     )
 
@@ -285,59 +252,50 @@ def transfer_detail_page(transfer_id: uuid.UUID, request: Request, db: Session =
     if not current_user:
         return RedirectResponse(url="/dashboard/login", status_code=303)
 
-    transfer = (
-        db.query(Transfer)
-        .filter(Transfer.id == transfer_id, Transfer.owner_id == current_user.id)
-        .first()
-    )
-    if not transfer:
-        raise HTTPException(404, "Transfer not found")
-
-    try:
-        snapshot = _build_transfer_snapshot(transfer, db)
-    except Exception as exc:
-        logger.exception("Could not build snapshot for transfer %s", transfer.id)
-        snapshot = {
-            "source_connection": None, "destination_connection": None,
-            "source_items": [], "destination_items": [], "matched_items": [],
-            "error": str(exc),
-        }
-
+    transfer = _get_owned_transfer(db, transfer_id, current_user)
     return templates.TemplateResponse(
         request=request,
         name="transfer_detail.html",
-        context={"request": request, "transfer": transfer, "snapshot": snapshot},
+        context={
+            "user": current_user,
+            "transfer": transfer,
+            "item": _serialize_transfer(transfer, _connection_names(db, current_user.id)),
+        },
     )
 
 
-@router.get("/api/stats")
-def dashboard_stats(request: Request, db: Session = Depends(get_db)):
+@router.post("/api/send", status_code=201)
+def dashboard_send_file(
+    request: Request,
+    file: UploadFile = File(...),
+    connection_id: uuid.UUID = Form(...),
+    db: Session = Depends(get_db),
+):
+    current_user = _get_dashboard_user(request, db)
+    if not current_user:
+        raise HTTPException(401, "Ta session a expiré. Reconnecte-toi.")
+
+    transfer = send_uploaded_file(db, current_user, connection_id, file.filename, file.file)
+    return _serialize_transfer(transfer, _connection_names(db, current_user.id))
+
+
+@router.post("/api/transfers/{transfer_id}/retry")
+def dashboard_retry_transfer(transfer_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
+    current_user = _get_dashboard_user(request, db)
+    if not current_user:
+        raise HTTPException(401, "Ta session a expiré. Reconnecte-toi.")
+
+    transfer = retry_transfer(db, transfer_id, current_user)
+    return _serialize_transfer(transfer, _connection_names(db, current_user.id))
+
+
+@router.get("/api/transfers/{transfer_id}")
+def dashboard_transfer(transfer_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
     current_user = _get_dashboard_user(request, db)
     if not current_user:
         raise HTTPException(401, "Not authenticated")
-
-    base_query = db.query(Transfer).filter(Transfer.owner_id == current_user.id)
-    today = datetime.now(UTC).date()
-
-    transfers_today = base_query.filter(func.date(Transfer.created_at) == today).count()
-    running = base_query.filter(Transfer.status == TransferStatus.RUNNING).count()
-    completed = base_query.filter(Transfer.status == TransferStatus.COMPLETED).count()
-    failed = base_query.filter(Transfer.status == TransferStatus.FAILED).count()
-
-    completed_transfers = base_query.filter(Transfer.status == TransferStatus.COMPLETED).all()
-    if completed_transfers:
-        durations = [(t.updated_at - t.created_at).total_seconds() for t in completed_transfers]
-        avg_duration = round(sum(durations) / len(durations), 1)
-    else:
-        avg_duration = None
-
-    return {
-        "transfers_today": transfers_today,
-        "running": running,
-        "completed": completed,
-        "failed": failed,
-        "avg_duration_seconds": avg_duration,
-    }
+    transfer = _get_owned_transfer(db, transfer_id, current_user)
+    return _serialize_transfer(transfer, _connection_names(db, current_user.id))
 
 
 @router.get("/api/transfers")
@@ -361,45 +319,13 @@ def dashboard_transfers(
         .all()
     )
 
+    names = _connection_names(db, current_user.id)
     return {
-        "items": [_serialize_transfer(item, db) for item in items],
+        "items": [_serialize_transfer(item, names) for item in items],
         "total": total,
         "offset": offset,
         "limit": limit,
     }
-
-
-@router.get("/api/connections")
-def dashboard_connections(
-    request: Request,
-    offset: int = Query(0, ge=0),
-    limit: int = Query(6, ge=1, le=100),
-    db: Session = Depends(get_db),
-):
-    current_user = _get_dashboard_user(request, db)
-    if not current_user:
-        raise HTTPException(401, "Not authenticated")
-
-    base_query = db.query(Connection).filter(Connection.owner_id == current_user.id)
-    total = base_query.count()
-    items = (
-        base_query
-        .order_by(Connection.created_at.desc())
-        .offset(offset)
-        .limit(limit)
-        .all()
-    )
-
-    return {
-        "items": [_serialize_connection(item) for item in items],
-        "total": total,
-        "offset": offset,
-        "limit": limit,
-    }
-
-# ==========================================
-# NOUVELLES ROUTES INTERACTIVES
-# ==========================================
 
 
 @router.post("/transfers")
@@ -423,7 +349,7 @@ def dashboard_create_transfer(
         try:
             parsed_scheduled_at = datetime.fromisoformat(scheduled_at)
         except ValueError:
-            return RedirectResponse(url="/dashboard?error=invalid_schedule", status_code=303)
+            raise HTTPException(422, "Cette date n'est pas valide.") from None
 
     try:
         payload = TransferCreate(
@@ -437,7 +363,7 @@ def dashboard_create_transfer(
         )
         create_transfer_for_user(db, current_user, payload)
     except (ValidationError, ValueError):
-        return RedirectResponse(url="/dashboard?error=invalid_schedule", status_code=303)
+        raise HTTPException(422, "La date doit être dans le futur.") from None
 
     return RedirectResponse(url="/dashboard", status_code=303)
 
@@ -455,7 +381,7 @@ def dashboard_cancel_transfer(transfer_id: uuid.UUID, request: Request, db: Sess
         raise HTTPException(404, "Transfer not found")
 
     if transfer.status != TransferStatus.SCHEDULED:
-        return RedirectResponse(url="/dashboard?error=cannot_cancel", status_code=303)
+        raise HTTPException(409, "Cet envoi a déjà démarré ou est terminé.")
 
     if transfer.celery_task_id:
         celery_app.control.revoke(transfer.celery_task_id)
@@ -476,6 +402,7 @@ def dashboard_create_connection(
     sftp_user: str | None = Form(None),
     sftp_pass: str | None = Form(None),
     azure_conn_string: str | None = Form(None),
+    default_path: str | None = Form(None),
     db: Session = Depends(get_db),
 ):
     current_user = _get_dashboard_user(request, db)
@@ -498,11 +425,12 @@ def dashboard_create_connection(
     encrypted_creds = encrypt(json.dumps(credentials))
     new_connection = Connection(
         owner_id=current_user.id, name=name, type=type_enum, encrypted_credentials=encrypted_creds,
+        default_path=(default_path or "").strip() or None,
     )
     db.add(new_connection)
     db.commit()
 
-    return RedirectResponse(url="/dashboard", status_code=303)
+    return RedirectResponse(url="/dashboard/recipients", status_code=303)
 
 
 @router.get("/connections/{connection_id}/edit", response_class=HTMLResponse)
@@ -527,7 +455,7 @@ def connection_edit_page(connection_id: uuid.UUID, request: Request, db: Session
     return templates.TemplateResponse(
         request=request,
         name="connection_edit.html",
-        context={"request": request, "connection": connection, "credentials": non_secret_credentials},
+        context={"user": current_user, "page": "recipients", "connection": connection, "credentials": non_secret_credentials},
     )
 
 
@@ -541,6 +469,7 @@ def connection_edit_submit(
     sftp_user: str | None = Form(None),
     sftp_pass: str | None = Form(None),
     azure_conn_string: str | None = Form(None),
+    default_path: str | None = Form(None),
     db: Session = Depends(get_db),
 ):
     current_user = _get_dashboard_user(request, db)
@@ -560,6 +489,8 @@ def connection_edit_submit(
             "username": sftp_user or existing_credentials.get("username"),
             "password": sftp_pass or existing_credentials.get("password"),
         }
+        if existing_credentials.get("private_key"):
+            updated["private_key"] = existing_credentials["private_key"]
     else:
         updated = {
             "connection_string": azure_conn_string or existing_credentials.get("connection_string"),
@@ -568,10 +499,11 @@ def connection_edit_submit(
     validate_credentials(connection.type, updated)
 
     connection.name = name
+    connection.default_path = (default_path or "").strip() or None
     connection.encrypted_credentials = encrypt(json.dumps(updated))
     db.commit()
 
-    return RedirectResponse(url="/dashboard", status_code=303)
+    return RedirectResponse(url="/dashboard/recipients", status_code=303)
 
 
 @router.post("/connections/{connection_id}/delete")
@@ -590,6 +522,6 @@ def dashboard_delete_connection(connection_id: uuid.UUID, request: Request, db: 
             db.commit()
         except IntegrityError:
             db.rollback()
-            return RedirectResponse(url="/dashboard?error=connection_in_use", status_code=303)
+            return RedirectResponse(url="/dashboard/recipients?error=connection_in_use", status_code=303)
 
-    return RedirectResponse(url="/dashboard", status_code=303)
+    return RedirectResponse(url="/dashboard/recipients", status_code=303)

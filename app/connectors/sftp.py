@@ -1,13 +1,34 @@
+import hashlib
 import io
 import posixpath
+import socket
 import stat
 from pathlib import Path
 
 import paramiko
 
+CONNECT_TIMEOUT_SECONDS = 10
+IDLE_TIMEOUT_SECONDS = 30
+
 
 def _connect(host, port, username, password=None, private_key=None) -> paramiko.Transport:
-    transport = paramiko.Transport((host, port))
+    # Sans délai maximal, un serveur muet bloquerait le worker indéfiniment.
+    transport = paramiko.Transport(socket.create_connection((host, port), timeout=CONNECT_TIMEOUT_SECONDS))
+    try:
+        _authenticate(transport, username, password, private_key)
+    except BaseException:
+        transport.close()
+        raise
+    return transport
+
+
+def _open_sftp(transport: paramiko.Transport) -> paramiko.SFTPClient:
+    sftp = paramiko.SFTPClient.from_transport(transport)
+    sftp.get_channel().settimeout(IDLE_TIMEOUT_SECONDS)
+    return sftp
+
+
+def _authenticate(transport, username, password, private_key) -> None:
     if private_key:
         pkey = paramiko.RSAKey.from_private_key(io.StringIO(private_key))
         transport.connect(username=username, pkey=pkey)
@@ -15,7 +36,6 @@ def _connect(host, port, username, password=None, private_key=None) -> paramiko.
         transport.connect(username=username, password=password)
     else:
         raise ValueError("Either 'password' or 'private_key' must be provided")
-    return transport
 
 
 def _ensure_remote_dir(sftp: paramiko.SFTPClient, remote_dir: str) -> None:
@@ -27,7 +47,7 @@ def _ensure_remote_dir(sftp: paramiko.SFTPClient, remote_dir: str) -> None:
     if not normalized:
         return
 
-    current = ""
+    current = "/" if path.startswith("/") else ""
     for segment in normalized.split("/"):
         if not segment:
             continue
@@ -53,7 +73,7 @@ def upload_file(
 
     transport = _connect(host, port, username, password, private_key)
     try:
-        sftp = paramiko.SFTPClient.from_transport(transport)
+        sftp = _open_sftp(transport)
         try:
             remote_dir = posixpath.dirname(remote_path)
             _ensure_remote_dir(sftp, remote_dir)
@@ -75,7 +95,7 @@ def download_file(
 ) -> None:
     transport = _connect(host, port, username, password, private_key)
     try:
-        sftp = paramiko.SFTPClient.from_transport(transport)
+        sftp = _open_sftp(transport)
         try:
             sftp.get(remote_path, local_path)
         finally:
@@ -94,11 +114,32 @@ def list_files(
 ) -> list[str]:
     transport = _connect(host, port, username, password, private_key)
     try:
-        sftp = paramiko.SFTPClient.from_transport(transport)
+        sftp = _open_sftp(transport)
         try:
             entries = sftp.listdir_attr(remote_dir)
             return [entry.filename for entry in entries if stat.S_ISREG(entry.st_mode)]
         finally:
             sftp.close()
+    finally:
+        transport.close()
+
+
+def file_sha256(
+    remote_path: str,
+    host: str,
+    port: int,
+    username: str,
+    password: str | None = None,
+    private_key: str | None = None,
+) -> str:
+    """Relit le fichier distant pour calculer son empreinte."""
+    transport = _connect(host, port, username, password, private_key)
+    try:
+        digest = hashlib.sha256()
+        with _open_sftp(transport) as sftp, sftp.open(remote_path, "rb") as remote:
+            remote.prefetch()
+            while chunk := remote.read(32768):
+                digest.update(chunk)
+        return digest.hexdigest()
     finally:
         transport.close()

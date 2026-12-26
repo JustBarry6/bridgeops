@@ -1,14 +1,27 @@
+import logging
+import posixpath
+import shutil
+import uuid
 from datetime import UTC
+from pathlib import Path, PurePosixPath
+from typing import BinaryIO
 
 from fastapi import HTTPException
+from kombu.exceptions import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.paths import PathNotAllowedError, resolve_local_source
+from app.models.connection import ConnectionType
 from app.models.transfer import Transfer, TransferStatus
 from app.models.user import User
 from app.schemas.transfer import TransferCreate
 from app.services.connections import get_owned_connection
 from app.workers.tasks import execute_transfer
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_AZURE_CONTAINER = "bridgeops"
 
 
 def _normalize_utc(value):
@@ -53,13 +66,104 @@ def create_transfer_for_user(db: Session, current_user: User, payload: TransferC
     db.commit()
     db.refresh(transfer)
 
-    if scheduled_at:
-        async_result = execute_transfer.apply_async(args=[str(transfer.id)], eta=scheduled_at)
-    else:
-        async_result = execute_transfer.delay(str(transfer.id))
+    _dispatch(db, transfer)
+    return transfer
 
-    transfer.celery_task_id = async_result.id
+
+def _dispatch(db: Session, transfer: Transfer) -> None:
+    try:
+        if transfer.status == TransferStatus.SCHEDULED:
+            async_result = execute_transfer.apply_async(
+                args=[str(transfer.id)], eta=_normalize_utc(transfer.scheduled_at)
+            )
+        else:
+            async_result = execute_transfer.delay(str(transfer.id))
+    except OperationalError as exc:
+        # Sans cela, l'envoi resterait « en file » sans que personne ne le traite.
+        logger.exception("Could not queue transfer %s", transfer.id)
+        transfer.status = TransferStatus.FAILED
+        transfer.error_message = "La file d'attente de BridgeOps ne répond pas."
+        transfer.log += f"Could not queue: {exc}\n"
+    else:
+        transfer.celery_task_id = async_result.id
     db.commit()
     db.refresh(transfer)
 
+
+def _safe_filename(filename: str | None) -> str:
+    name = PurePosixPath((filename or "").replace("\\", "/")).name.replace("\0", "")
+    if name in ("", ".", "..") or len(name.encode()) > 200:
+        raise HTTPException(422, "Le nom de ce fichier n'est pas accepté.")
+    return name
+
+
+def _save_upload(file: BinaryIO, path: Path) -> int:
+    limit = settings.max_upload_mb * 1024 * 1024
+    size = 0
+    path.parent.mkdir(parents=True)
+    try:
+        with open(path, "wb") as target:
+            while chunk := file.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, f"Ce fichier dépasse {settings.max_upload_mb} Mo.")
+                target.write(chunk)
+    except BaseException:
+        shutil.rmtree(path.parent, ignore_errors=True)
+        raise
+    return size
+
+
+def send_uploaded_file(
+    db: Session, user: User, connection_id: uuid.UUID, filename: str | None, file: BinaryIO
+) -> Transfer:
+    """Envoie un fichier déposé dans le navigateur vers un destinataire enregistré."""
+    recipient = get_owned_connection(db, connection_id, user.id)
+    if recipient is None:
+        raise HTTPException(404, "Ce destinataire n'existe plus.")
+
+    name = _safe_filename(filename)
+    if recipient.type == ConnectionType.SFTP:
+        destination = posixpath.join(recipient.default_path or "", name)
+    else:
+        destination = recipient.default_path or DEFAULT_AZURE_CONTAINER
+
+    transfer_id = uuid.uuid4()
+    path = settings.uploads_dir / str(transfer_id) / name
+    transfer = Transfer(
+        id=transfer_id,
+        name=name,
+        source=str(path),
+        is_upload=True,
+        file_size=_save_upload(file, path),
+        destination=destination,
+        destination_connection_id=recipient.id,
+        owner_id=user.id,
+        status=TransferStatus.QUEUED,
+    )
+    db.add(transfer)
+    db.commit()
+    _dispatch(db, transfer)
+    return transfer
+
+
+def retry_transfer(db: Session, transfer_id: uuid.UUID, user: User) -> Transfer:
+    transfer = (
+        db.query(Transfer)
+        .filter(Transfer.id == transfer_id, Transfer.owner_id == user.id)
+        .with_for_update()
+        .first()
+    )
+    if transfer is None:
+        raise HTTPException(404, "Transfer not found")
+    if transfer.status != TransferStatus.FAILED:
+        raise HTTPException(409, "Seul un envoi échoué peut être relancé.")
+
+    transfer.status = TransferStatus.QUEUED
+    transfer.error_message = None
+    transfer.sent_at = None
+    transfer.recovery_count = 0
+    transfer.log += "Retry requested by user\n"
+    db.commit()
+    _dispatch(db, transfer)
     return transfer
